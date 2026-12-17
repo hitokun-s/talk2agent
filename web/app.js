@@ -8,6 +8,8 @@ const TEXT = {
     gone: 'The terminal session has ended. You can close this page.',
     elsewhere: 'This conversation was opened in another tab.',
     sent: 'Waiting for the agent', taken: 'Agent is on it', done: 'Done',
+    noVoice: 'No voice can be used yet, because the API keys are missing. Set them with /plugin configure talk2agent, or set OPENAI_API_KEY or FISH_API_KEY in the shell. Then restart Claude Code.',
+    blocked: 'API key missing',
     noMic: 'The microphone is not available: ', silence: 'Hung up after a long silence.',
     lost: 'The connection was lost.', minutes: 'min',
   },
@@ -20,6 +22,8 @@ const TEXT = {
     gone: 'ターミナルのセッションが終わりました。このページは閉じてかまいません。',
     elsewhere: 'この会話は別のタブで開かれました。',
     sent: 'エージェントの手が空くのを待っています', taken: 'エージェントが対応中', done: '完了',
+    noVoice: 'API キーがないため、まだ話せません。ターミナルで /plugin configure talk2agent を実行してキーを入れるか、シェルで OPENAI_API_KEY か FISH_API_KEY を設定してから、Claude Code を起動し直してください。',
+    blocked: 'API キー未設定',
     noMic: 'マイクを使えません: ', silence: 'しばらく会話がなかったので、通話を終えました。',
     lost: '接続が切れました。', minutes: '分',
   },
@@ -60,7 +64,8 @@ function render() {
   $('voice').disabled = $('language').disabled = !!call;
   $('typed').disabled = $('send').disabled = !live;
   const minutes = seconds ? ` · ${(seconds / 60).toFixed(1)} ${t.minutes}` : '';
-  $('state').textContent = closedForGood ?? (!call ? t.idle : live ? t[agent] + minutes : t.connecting);
+  const idle = voices.length && voices.every((v) => v.unavailable) ? t.blocked : t.idle;
+  $('state').textContent = closedForGood ?? (!call ? idle : live ? t[agent] + minutes : t.connecting);
 }
 
 let speaking = null;
@@ -117,6 +122,10 @@ ws.onmessage = ({ data }) => {
     const usable = (id) => voices.some((v) => v.id === id && !v.unavailable);
     const pick = [saved('voice'), m.voice, ...voices.map((v) => v.id)].find(usable);
     if (pick) $('voice').value = pick;
+    else {
+      $('hint').remove();
+      add('error', [t.noVoice, ...voices.map((v) => `${v.label}: ${v.unavailable}`)].join('\n'));
+    }
   } else if (m.type === 'answer') call?.answer?.(m.sdp);
   else if (m.type === 'ready') { if (call) call.live = true; }
   else if (m.type === 'agent') agent = m.state;

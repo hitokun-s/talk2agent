@@ -26,6 +26,10 @@ const mcp = mcpServer(
       const opened = server.pageOpen || (config.openBrowser && openBrowser(server.url));
       return { url: server.url, opened };
     },
+    blocked() {
+      const why = voices.map((v) => v.unavailable());
+      return why.includes(null) ? null : voices.map((v, i) => `${v.label} ${why[i]}`).join('; ');
+    },
     stop() {
       hub.stop();
       hub.release();

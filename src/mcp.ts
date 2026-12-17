@@ -8,6 +8,8 @@ export interface Talk {
   hub: Hub;
   /** Starts the page if needed. `opened` is false when the user has to open `url` themselves. */
   open(): Promise<{ url: string; opened: boolean }>;
+  /** Why no voice can be used, or null when at least one can. */
+  blocked(): string | null;
   stop(): void;
 }
 
@@ -40,6 +42,14 @@ export function mcpServer(talk: Talk, version: string): McpServer {
       inputSchema: {},
     },
     async () => {
+      const blocked = talk.blocked();
+      if (blocked) {
+        return result({
+          status: 'not configured',
+          reason: blocked,
+          next: 'Tell the user why, and that they can enter the keys with /plugin configure talk2agent, or set OPENAI_API_KEY or FISH_API_KEY in the shell, and then restart Claude Code. Do not ask for a key in the chat. Do not call talk_next.',
+        });
+      }
       const { url, opened } = await talk.open();
       return result({
         url,
