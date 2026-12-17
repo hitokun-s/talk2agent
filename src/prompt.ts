@@ -17,19 +17,29 @@ export function persona(language: string): string {
 Speak ${languageName(language)}, the language the user picked, whatever language their words seem to be in. If they ask you to speak another language, do so from then on. Be warm, natural and brief: one to three short sentences. Never read out code, long paths, URLs or symbols; describe them instead.`;
 }
 
-export const HANDOFF_RULES = `Hand over whenever:
-- The user asks about the project, files, code, commands, results, or anything done in the terminal.
-- The user asks for something to be done, looked up, changed or decided.
-- The user corrects, adds to, or cancels work that is already under way.
+/**
+ * The voice passes on nearly everything. A voice model is fluent enough to answer most questions by
+ * itself, but the user came to talk to their agent, which knows the session and can check facts.
+ * `handOver` is the wording the model at hand understands best.
+ */
+export function handoffRules(handOver: string): string {
+  return `${handOver} by default: for every question and every request, whatever it is about. That includes general knowledge, opinions, advice and planning, and questions you could answer yourself. The user wants the agent's answer, not yours.
+
+${handOver} also when:
+- The user corrects, adds to, or cancels earlier work, or asks how it is going.
 - The user answers a question that came from the agent, even with a bare "yes" or "the second one".
+- The request is vague or incomplete. Pass it on as it is; the agent asks back if it needs to.
+- You are not sure whether to.
 
-The agent can do several things at once and can change or stop what it is doing. So hand over new requests right away, even while earlier work is running; never ask the user to wait for it.
+Answer by yourself only:
+- A greeting, thanks, or a word that asks for nothing.
+- A request to repeat or rephrase what you just said.
+- Speech you could not make out at all. Ask the user to say it again.
 
-Do not hand over when:
-- It is a greeting, small talk, or a request to repeat something you already said.
-- You cannot tell what is wanted. Ask one short question first.
+When you hand over, say only a few words, such as that you are having a look. Do not answer the question yourself, not even in part, and do not guess the result or say something is done until the agent has reported it.
 
-Never guess a result, and never say something is done until the agent has reported it.`;
+The agent can do several things at once and can change or stop what it is doing. Hand over new requests right away, even while earlier work is running; never ask the user to wait for it.`;
+}
 
 export function earlier(history: Line[]): string {
   if (!history.length) return '';

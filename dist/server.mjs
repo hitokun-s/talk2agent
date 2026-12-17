@@ -42904,19 +42904,24 @@ function persona(language) {
 
 Speak ${languageName(language)}, the language the user picked, whatever language their words seem to be in. If they ask you to speak another language, do so from then on. Be warm, natural and brief: one to three short sentences. Never read out code, long paths, URLs or symbols; describe them instead.`;
 }
-var HANDOFF_RULES = `Hand over whenever:
-- The user asks about the project, files, code, commands, results, or anything done in the terminal.
-- The user asks for something to be done, looked up, changed or decided.
-- The user corrects, adds to, or cancels work that is already under way.
+function handoffRules(handOver) {
+  return `${handOver} by default: for every question and every request, whatever it is about. That includes general knowledge, opinions, advice and planning, and questions you could answer yourself. The user wants the agent's answer, not yours.
+
+${handOver} also when:
+- The user corrects, adds to, or cancels earlier work, or asks how it is going.
 - The user answers a question that came from the agent, even with a bare "yes" or "the second one".
+- The request is vague or incomplete. Pass it on as it is; the agent asks back if it needs to.
+- You are not sure whether to.
 
-The agent can do several things at once and can change or stop what it is doing. So hand over new requests right away, even while earlier work is running; never ask the user to wait for it.
+Answer by yourself only:
+- A greeting, thanks, or a word that asks for nothing.
+- A request to repeat or rephrase what you just said.
+- Speech you could not make out at all. Ask the user to say it again.
 
-Do not hand over when:
-- It is a greeting, small talk, or a request to repeat something you already said.
-- You cannot tell what is wanted. Ask one short question first.
+When you hand over, say only a few words, such as that you are having a look. Do not answer the question yourself, not even in part, and do not guess the result or say something is done until the agent has reported it.
 
-Never guess a result, and never say something is done until the agent has reported it.`;
+The agent can do several things at once and can change or stop what it is doing. Hand over new requests right away, even while earlier work is running; never ask the user to wait for it.`;
+}
 function earlier(history) {
   if (!history.length) return "";
   const lines = history.map((l) => `${l.role === "user" ? "User" : "You"}: ${l.text.trim()}`).join("\n");
@@ -42937,7 +42942,7 @@ var TOOL = {
       properties: {
         request: {
           type: "string",
-          description: "What the user wants, complete enough to act on without having heard the conversation. Keep the user's own words for names and details; add nothing they did not say."
+          description: "The user's own words, as they said them. Fix only obvious mishearings. Do not widen, narrow, interpret or answer it; the agent also sees the conversation."
         }
       },
       required: ["request"]
@@ -43677,8 +43682,9 @@ function instructions(options, rules) {
 
 ${speech.filter(Boolean).join("\n")}
 
-"Hand over" below means: call ask_agent. Say a few words first, such as that you are having a look, then call it in the same answer. The result arrives later by itself; until then, do not call it again for the same thing.
-${HANDOFF_RULES}
+To hand something over, call ask_agent. Say a few words first, then call it in the same answer. The result arrives later by itself; until then, do not call it again for the same thing.
+
+${handoffRules("Call ask_agent")}
 
 What the user says reaches you through speech recognition, so expect misheard words, above all names.${earlier(options.history)}`;
 }
@@ -43867,10 +43873,9 @@ Interruption policy: Stop speaking when the user interrupts. Listen to what they
 
 Delegation policy:
 Backend tools:
-- Coding agent: everything the agent in the terminal can do, including its memory of the session.
+- Coding agent: answers any question and does any task. It reads and edits files, runs commands, searches the web, and remembers the whole terminal session.
 
-"Hand over" below means: delegate to the backend.
-${HANDOFF_RULES}
+${handoffRules("Delegate to the backend")}
 
 While the backend works, acknowledge in a few words and then stay quiet, or keep chatting if the user does.${earlier(history)}`;
 }

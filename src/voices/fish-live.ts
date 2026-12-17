@@ -1,5 +1,5 @@
 import type { Config } from '../config.js';
-import { HANDOFF_RULES, earlier, persona } from '../prompt.js';
+import { earlier, handoffRules, persona } from '../prompt.js';
 import { FishDialogue } from './fish-dialogue.js';
 import { FishSocket, type FishEvent, type FishSocketOptions } from './fish-socket.js';
 import { FISH_SPEAKERS, pickSpeaker } from './speakers.js';
@@ -179,8 +179,9 @@ function instructions(options: ConnectOptions, rules: FishEvent | undefined): st
 
 ${speech.filter(Boolean).join('\n')}
 
-"Hand over" below means: call ask_agent. Say a few words first, such as that you are having a look, then call it in the same answer. The result arrives later by itself; until then, do not call it again for the same thing.
-${HANDOFF_RULES}
+To hand something over, call ask_agent. Say a few words first, then call it in the same answer. The result arrives later by itself; until then, do not call it again for the same thing.
+
+${handoffRules('Call ask_agent')}
 
 What the user says reaches you through speech recognition, so expect misheard words, above all names.${earlier(options.history)}`;
 }

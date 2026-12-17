@@ -4,7 +4,7 @@
 
 [日本語](README.ja.md)
 
-You speak in a browser tab. A full-duplex voice model holds the conversation, with interruptions, small talk and all. Whenever you ask for real work, it goes to the Claude Code session in your terminal, with that session's context, tools and permissions. The answer comes back spoken. Code, paths and links appear on the page.
+You speak in a browser tab. A full-duplex voice model holds the conversation, with interruptions, small talk and all. Whatever you ask, question or task, goes to the Claude Code session in your terminal, with that session's context, tools and permissions. The answer comes back spoken. Code, paths and links appear on the page.
 
 - **Same session.** It is not a new agent. "Undo what we just did" works, because the agent you talk to is the one that did it.
 - **Talk while it works.** Add to a running task, cancel it, or start another one next to it.

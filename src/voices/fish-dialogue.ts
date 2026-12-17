@@ -40,7 +40,7 @@ const TOOL = {
         request: {
           type: 'string',
           description:
-            "What the user wants, complete enough to act on without having heard the conversation. Keep the user's own words for names and details; add nothing they did not say.",
+            "The user's own words, as they said them. Fix only obvious mishearings. Do not widen, narrow, interpret or answer it; the agent also sees the conversation.",
         },
       },
       required: ['request'],

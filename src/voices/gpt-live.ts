@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import type { Config } from '../config.js';
-import { HANDOFF_RULES, earlier, persona } from '../prompt.js';
+import { earlier, handoffRules, persona } from '../prompt.js';
 import { reason, splitForSpeech } from '../text.js';
 import { GPT_LIVE_SPEAKERS, pickSpeaker } from './speakers.js';
 import type { ConnectOptions, Voice, VoiceEvents, VoiceSession } from './types.js';
@@ -209,10 +209,9 @@ Interruption policy: Stop speaking when the user interrupts. Listen to what they
 
 Delegation policy:
 Backend tools:
-- Coding agent: everything the agent in the terminal can do, including its memory of the session.
+- Coding agent: answers any question and does any task. It reads and edits files, runs commands, searches the web, and remembers the whole terminal session.
 
-"Hand over" below means: delegate to the backend.
-${HANDOFF_RULES}
+${handoffRules('Delegate to the backend')}
 
 While the backend works, acknowledge in a few words and then stay quiet, or keep chatting if the user does.${earlier(history)}`;
 }

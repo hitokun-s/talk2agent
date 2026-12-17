@@ -7,7 +7,7 @@ allowed-tools: mcp__plugin_talk2agent_voice__talk_start, mcp__plugin_talk2agent_
 
 # Talk
 
-The user talks to a voice model on a web page. The voice model handles the conversation and passes on anything that needs you: your tools, the project, or what you know from this session. You do the work and hand back the answer, and the voice says it.
+The user talks to a voice model on a web page. The voice model only keeps the conversation flowing. It passes on nearly every question and request to you, including general ones that have nothing to do with the project. You do the work and hand back the answer, and the voice says it.
 
 If the user wrote `stop` ($ARGUMENTS), call `talk_stop` and finish.
 
