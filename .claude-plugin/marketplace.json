@@ -1,0 +1,12 @@
+{
+  "name": "talk2agent",
+  "owner": { "name": "hitokun-s" },
+  "description": "Talk to the coding agent you already have open.",
+  "plugins": [
+    {
+      "name": "talk2agent",
+      "source": "./",
+      "description": "Talk to the Claude Code session you already have open, by voice."
+    }
+  ]
+}

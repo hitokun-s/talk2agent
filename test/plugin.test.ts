@@ -1,0 +1,87 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { execFileSync } from 'node:child_process';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+
+/** Runs the bundled file the way Claude Code does. */
+describe('the built plugin', () => {
+  let client: Client;
+  let url: URL;
+  const call = async (name: string, args = {}) => {
+    const r = (await client.callTool({ name, arguments: args })) as { content: { text: string }[] };
+    return JSON.parse(r.content[0]!.text);
+  };
+  const open = (path: string, headers = {}) =>
+    new Promise<any>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${url.port}${path}`, { headers });
+      ws.once('message', (m) => resolve([ws, JSON.parse(String(m))]));
+      ws.once('error', reject);
+    });
+
+  beforeAll(async () => {
+    execFileSync('node', ['scripts/build.mjs']);
+    client = new Client({ name: 'test', version: '0' });
+    await client.connect(
+      new StdioClientTransport({
+        command: 'node',
+        args: ['dist/server.mjs'],
+        env: { PATH: process.env.PATH!, T2A_OPEN_BROWSER: '0', T2A_PORT: '18890', OPENAI_API_KEY: 'test' },
+      }),
+    );
+  });
+  afterAll(() => client.close());
+
+  it('offers the tools the skill names', async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(['talk_start', 'talk_next', 'talk_progress', 'talk_reply', 'talk_stop', 'talk_hook']);
+  });
+
+  it('serves the page only to this machine, and the socket only with the token', async () => {
+    const started = await call('talk_start');
+    expect(started.opened).toBe(false);
+    url = new URL(started.url);
+    const at = `http://127.0.0.1:${url.port}`;
+    expect(await (await fetch(at)).text()).toContain('talk2agent');
+    expect((await fetch(`${at}/worklet.js`)).status).toBe(200);
+    await expect(open('/ws?t=wrong')).rejects.toThrow('403');
+    await expect(open(`/ws${url.search}`, { Origin: 'https://evil.example' })).rejects.toThrow('403');
+    await expect(open(`/ws${url.search}`, { Host: 'evil.example' })).rejects.toThrow('403');
+    const [ws, hello] = await open(`/ws${url.search}`);
+    expect(hello.voices).toMatchObject([
+      { id: 'gpt-live', unavailable: null },
+      { id: 'fish-live', unavailable: 'needs a Fish Audio API key' },
+    ]);
+    ws.close();
+  });
+
+  it('carries a request from the page to the agent', async () => {
+    const [ws] = await open(`/ws${url.search}`);
+    const next = call('talk_next');
+    ws.send(JSON.stringify({ type: 'typed', text: 'README.md' }));
+    expect(await next).toMatchObject({ status: 'task', task: { source: 'typed', request: 'README.md' } });
+    expect(await call('talk_reply', { task_id: 'typed_1', text: 'ok' })).toMatchObject({ note: expect.stringContaining('hung up') });
+    ws.close();
+  });
+
+  it('passes on what was said during work, to the main agent only', async () => {
+    const [ws] = await open(`/ws${url.search}`);
+    ws.send(JSON.stringify({ type: 'typed', text: 'stop that' }));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await call('talk_hook', { event: 'PostToolBatch', agent_id: 'agent-1' })).toEqual({});
+    expect(await call('talk_progress', { task_id: 'x', text: 'busy' })).toEqual({ ok: true });
+    const out = await call('talk_hook', { event: 'PostToolBatch', agent_id: '' });
+    expect(out.hookSpecificOutput.hookEventName).toBe('PostToolBatch');
+    expect(out.hookSpecificOutput.additionalContext).toContain('stop that');
+    expect(await call('talk_hook', { event: 'PostToolBatch' })).toEqual({});
+    ws.close();
+  });
+
+  it('ends the wait when asked to', async () => {
+    expect(await call('talk_next', { timeout_s: 1 })).toMatchObject({ status: 'timeout' });
+    const next = call('talk_next');
+    await new Promise((r) => setTimeout(r, 100));
+    await call('talk_stop');
+    expect(await next).toMatchObject({ status: 'stopped' });
+  });
+});

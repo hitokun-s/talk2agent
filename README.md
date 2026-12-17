@@ -1,0 +1,110 @@
+# talk2agent
+
+**Talk to the coding agent you already have open.** Swap the voice, swap the agent.
+
+[日本語](README.ja.md)
+
+You speak in a browser tab. A full-duplex voice model holds the conversation, with interruptions, small talk and all. Whenever you ask for real work, it goes to the Claude Code session in your terminal, with that session's context, tools and permissions. The answer comes back spoken. Code, paths and links appear on the page.
+
+- **Same session.** It is not a new agent. "Undo what we just did" works, because the agent you talk to is the one that did it.
+- **Talk while it works.** Add to a running task, cancel it, or start another one next to it.
+- **Two voices so far**: OpenAI GPT-Live and Fish Audio Live 3. Adding one means writing one file.
+- **Works where dictation does not**: WSL, SSH, containers. Only the browser needs a microphone.
+
+## Install
+
+You need Claude Code, Node.js 20 or later, and an API key for at least one voice.
+
+```
+/plugin marketplace add hitokun-s/talk2agent
+/plugin install talk2agent@talk2agent
+```
+
+Claude Code asks for the keys. You can leave them empty and set `OPENAI_API_KEY` or `FISH_API_KEY` in your shell instead.
+
+Then, in any session:
+
+```
+/talk2agent:talk
+```
+
+A page opens. Press **Start talking**. Headphones help if your speakers are loud.
+
+## Voices
+
+| | GPT-Live | Fish Audio Live 3 |
+|---|---|---|
+| Model | `gpt-live-1.1` | `live-3`, plus a small LLM that writes the words |
+| Keys | OpenAI | Fish Audio, and OpenAI or any Chat Completions server |
+| Audio path | browser ⇄ OpenAI (WebRTC) | browser ⇄ your machine ⇄ Fish Audio |
+
+You pay the providers directly; see [OpenAI](https://developers.openai.com/api/docs/pricing) and [Fish Audio](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits) for prices. Both charge for connected time, including silence. talk2agent hangs up when you close the tab, and after 10 minutes of silence (30 while the agent is working).
+
+## How it works
+
+```
+ browser tab                 talk2agent (one local process)            Claude Code
+┌────────────┐  audio,     ┌──────────────┐   ┌─────────────┐  MCP   ┌──────────────┐
+│ microphone │  captions   │ voice        │   │ hub         │ tools  │ your session │
+│ speaker    │ ◄─────────► │ gpt-live     │ ─►│ tasks, live │ ─────► │ talk skill   │
+└────────────┘             │ fish-live    │ ◄─│ transcript  │ ◄───── │ forks        │
+                           └──────────────┘   └─────────────┘ hooks  └──────────────┘
+```
+
+- `talk_next` waits until you ask for something. Claude Code moves long tool calls to the background, so the terminal stays usable, and wakes Claude when a request arrives.
+- Longer work runs in a background fork, so that Claude is free to hear you.
+- For short work, a hook passes on what you say between two tool calls.
+
+## Settings
+
+Environment variables, all optional.
+
+| Variable | Default | |
+|---|---|---|
+| `OPENAI_API_KEY`, `FISH_API_KEY` | | Used when the plugin options are empty |
+| `T2A_ENV_FILE` | | Read the variables in this table from a `.env` file |
+| `T2A_VOICE` | first usable | `gpt-live` or `fish-live` |
+| `T2A_GPT_LIVE_MODEL` | `gpt-live-1.1` | |
+| `T2A_GPT_LIVE_VOICE` | by language | A [GPT-Live voice](https://developers.openai.com/api/docs/guides/live-conversations#voice-options) |
+| `T2A_FISH_VOICE` | Fish default | A Fish Voice Library reference ID |
+| `T2A_LLM_MODEL` | `gpt-6-luna` | Writes the words for Fish Audio Live |
+| `T2A_LLM_BASE_URL`, `T2A_LLM_API_KEY` | OpenAI | Any server with Chat Completions, streaming and tools |
+| `T2A_LLM_EFFORT` | `none` on OpenAI | Sent as `reasoning_effort` |
+| `T2A_PORT` | `8890` | The next free port is used if it is taken |
+| `T2A_IDLE_MINUTES` | `10` | |
+| `T2A_OPEN_BROWSER` | `1` | `0` only prints the URL |
+
+**Over SSH**, forward the port and open the printed URL on your own computer: `ssh -L 8890:localhost:8890 host`. Browsers allow the microphone on `localhost` without HTTPS.
+
+## Safety
+
+- What you say is handled like what you type. Claude Code's permission prompts still apply, and appear in the terminal.
+- Speech recognition makes mistakes. The skill tells Claude to ask before anything hard to undo, but that is an instruction, not a guarantee. Be careful with sessions that skip permission prompts.
+- The page is served on `127.0.0.1` only. Its socket needs a random token from the URL and refuses other websites.
+- API keys stay in the local process. Audio and transcripts go to the voice provider you choose, and answers you hear pass through it as well.
+
+## Adding a voice
+
+Implement `Voice` from [`src/voices/types.ts`](src/voices/types.ts) and add it to the list in [`src/main.ts`](src/main.ts). A voice does three things: carry audio, report what was said, and raise a task when the user wants work done. The three kinds of speech model fit like this:
+
+- **Delegates by itself**, like GPT-Live: turn its event into a task.
+- **Calls functions**, like OpenAI Realtime or Gemini Live: offer one function, "ask the agent".
+- **Only listens and speaks**, like Fish Audio Live: put a small LLM in between. `fish-dialogue.ts` does that.
+
+## Other agents
+
+The process is an ordinary MCP server, so other agents can call the same tools. Only Claude Code is supported for now; the parts that belong to it are `skills/`, `hooks/` and `.claude-plugin/`.
+
+## Development
+
+```
+npm install
+npm run check              # types, tests, build
+claude --plugin-dir .      # try your copy
+```
+
+`dist/` is committed because plugins are installed straight from the repository. Run `npm run build` before you commit.
+
+## License
+
+[MIT](LICENSE). Not affiliated with Anthropic, OpenAI or Fish Audio.

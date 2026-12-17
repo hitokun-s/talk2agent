@@ -1,0 +1,74 @@
+import { readFileSync } from 'node:fs';
+
+/** Everything is optional: a missing key only makes the voices that need it unavailable. */
+export interface Config {
+  openaiKey?: string;
+  fishKey?: string;
+  llmKey?: string;
+  llmBaseUrl: string;
+  llmModel: string;
+  /** Sent as `reasoning_effort`. Undefined leaves it out, for servers that reject the field. */
+  llmEffort?: string;
+  gptLiveModel: string;
+  gptLiveVoice?: string;
+  fishVoice?: string;
+  defaultVoice?: string;
+  port: number;
+  openBrowser: boolean;
+  /** Hang up after this much silence, so that a forgotten tab stops costing money. */
+  idleMinutes: number;
+}
+
+const OPENAI_BASE = 'https://api.openai.com/v1';
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const file = value(env.T2A_ENV_FILE) ? parseEnvFile(readFileSync(env.T2A_ENV_FILE!, 'utf8')) : {};
+  const get = (...names: string[]) => {
+    for (const n of names) {
+      const v = value(env[n]) ?? value(file[n]);
+      if (v) return v;
+    }
+    return undefined;
+  };
+
+  const openaiKey = get('T2A_OPENAI_API_KEY', 'OPENAI_API_KEY');
+  const llmBaseUrl = (get('T2A_LLM_BASE_URL') ?? OPENAI_BASE).replace(/\/+$/, '');
+  const onOpenAI = llmBaseUrl === OPENAI_BASE;
+  return {
+    openaiKey,
+    fishKey: get('T2A_FISH_API_KEY', 'FISH_API_KEY', 'FISH_AUDIO_API_KEY'),
+    // The OpenAI key is never sent to another provider's server.
+    llmKey: get('T2A_LLM_API_KEY') ?? (onOpenAI ? openaiKey : undefined),
+    llmBaseUrl,
+    llmModel: get('T2A_LLM_MODEL') ?? 'gpt-6-luna',
+    // gpt-6-luna supports tools in Chat Completions only with reasoning off.
+    llmEffort: get('T2A_LLM_EFFORT') ?? (onOpenAI ? 'none' : undefined),
+    gptLiveModel: get('T2A_GPT_LIVE_MODEL') ?? 'gpt-live-1.1',
+    gptLiveVoice: get('T2A_GPT_LIVE_VOICE'),
+    fishVoice: get('T2A_FISH_VOICE'),
+    defaultVoice: get('T2A_VOICE'),
+    port: number(get('T2A_PORT'), 8890),
+    openBrowser: get('T2A_OPEN_BROWSER') !== '0',
+    idleMinutes: number(get('T2A_IDLE_MINUTES'), 10),
+  };
+}
+
+/** Claude Code may leave `${user_config.x}` in place when the user skipped an option. */
+function value(v: string | undefined): string | undefined {
+  const s = v?.trim();
+  return s && !s.startsWith('${') ? s : undefined;
+}
+
+function number(v: string | undefined, fallback: number): number {
+  const n = Number(v);
+  return v && Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+function parseEnvFile(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m) out[m[1]!] = m[2]!.replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return out;
+}

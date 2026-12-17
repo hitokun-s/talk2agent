@@ -1,0 +1,245 @@
+const TEXT = {
+  en: {
+    voice: 'Voice', language: 'Language', start: 'Start talking', stop: 'Hang up', send: 'Send',
+    placeholder: 'Type names, paths or links here',
+    hint: 'Press “Start talking” and ask for anything you would type in the terminal. Work that takes a while goes on while you chat.',
+    connecting: 'Connecting…', idle: 'Not connected', listening: 'Agent is ready', working: 'Agent is working',
+    away: 'Agent is not listening. Run /talk2agent:talk in the terminal.',
+    gone: 'The terminal session has ended. You can close this page.',
+    elsewhere: 'This conversation was opened in another tab.',
+    sent: 'Waiting for the agent', taken: 'Agent is on it', done: 'Done',
+    noMic: 'The microphone is not available: ', silence: 'Hung up after a long silence.',
+    lost: 'The connection was lost.', minutes: 'min',
+  },
+  ja: {
+    voice: '声', language: '言語', start: '話し始める', stop: '通話を終える', send: '送る',
+    placeholder: '名前・パス・リンクなどはここに入力',
+    hint: '「話し始める」を押して、ターミナルに打つのと同じことを声で頼んでください。時間のかかる作業の間も、会話を続けられます。',
+    connecting: 'つないでいます…', idle: '未接続', listening: 'エージェントは待機中', working: 'エージェントが作業中',
+    away: 'エージェントが待機していません。ターミナルで /talk2agent:talk を実行してください。',
+    gone: 'ターミナルのセッションが終わりました。このページは閉じてかまいません。',
+    elsewhere: 'この会話は別のタブで開かれました。',
+    sent: 'エージェントの手が空くのを待っています', taken: 'エージェントが対応中', done: '完了',
+    noMic: 'マイクを使えません: ', silence: 'しばらく会話がなかったので、通話を終えました。',
+    lost: '接続が切れました。', minutes: '分',
+  },
+};
+const LANGUAGES = {
+  en: 'English', ja: '日本語', zh: '中文', ko: '한국어', es: 'Español', pt: 'Português', fr: 'Français', de: 'Deutsch',
+};
+
+const $ = (id) => document.getElementById(id);
+const system = navigator.language.slice(0, 2);
+const t = TEXT[system] ?? TEXT.en;
+document.documentElement.lang = TEXT[system] ? system : 'en';
+for (const el of document.querySelectorAll('[data-t]')) el.textContent = t[el.dataset.t];
+$('typed').placeholder = t.placeholder;
+$('typed').setAttribute('aria-label', t.placeholder);
+
+const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+const save = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+
+for (const [id, name] of Object.entries(LANGUAGES)) $('language').append(new Option(name, id));
+$('language').value = saved('language') ?? (LANGUAGES[system] ? system : 'en');
+$('language').onchange = () => save('language', $('language').value);
+$('voice').onchange = () => save('voice', $('voice').value);
+
+let voices = [];
+let call = null; // the conversation in progress, see start()
+let agent = 'away';
+let seconds = 0;
+let closedForGood = null;
+
+// ---- what is on the page ----
+
+function render() {
+  const live = !!call?.live;
+  document.body.classList.toggle('live', live);
+  $('go').textContent = call ? t.stop : t.start;
+  $('go').disabled = !!closedForGood || !voices.some((v) => !v.unavailable);
+  $('voice').disabled = $('language').disabled = !!call;
+  $('typed').disabled = $('send').disabled = !live;
+  const minutes = seconds ? ` · ${(seconds / 60).toFixed(1)} ${t.minutes}` : '';
+  $('state').textContent = closedForGood ?? (!call ? t.idle : live ? t[agent] + minutes : t.connecting);
+}
+
+let speaking = null;
+function add(cls, text) {
+  $('hint')?.remove();
+  const el = document.createElement('div');
+  el.className = cls;
+  el.textContent = text;
+  const log = $('log');
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  log.append(el);
+  if (atEnd) log.scrollTop = log.scrollHeight;
+  speaking = null;
+  return el;
+}
+
+function transcript(role, delta) {
+  if (speaking?.role !== role) {
+    const el = add(role, '');
+    speaking = { role, el };
+  }
+  speaking.el.textContent += delta;
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+const tasks = new Map();
+function task({ id, text, state }) {
+  let el = tasks.get(id);
+  if (!el) tasks.set(id, (el = add('task', '')));
+  el.classList.toggle('done', state === 'done');
+  el.textContent = text ? `${t[state]}: ${text}` : t[state];
+}
+
+// ---- the link to the local server ----
+
+const ws = new WebSocket(`ws://${location.host}/ws${location.search}`);
+ws.binaryType = 'arraybuffer';
+const send = (m) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
+ws.onclose = (e) => {
+  closedForGood = e.code === 4001 ? t.elsewhere : t.gone;
+  hangUp();
+};
+ws.onmessage = ({ data }) => {
+  if (data instanceof ArrayBuffer) return call?.play?.(data);
+  const m = JSON.parse(data);
+  if (m.type === 'hello') {
+    voices = m.voices;
+    agent = m.agent;
+    for (const v of voices) {
+      const o = new Option(v.unavailable ? `${v.label} (${v.unavailable})` : v.label, v.id);
+      o.disabled = !!v.unavailable;
+      $('voice').append(o);
+    }
+    const usable = (id) => voices.some((v) => v.id === id && !v.unavailable);
+    const pick = [saved('voice'), m.voice, ...voices.map((v) => v.id)].find(usable);
+    if (pick) $('voice').value = pick;
+  } else if (m.type === 'answer') call?.answer?.(m.sdp);
+  else if (m.type === 'ready') { if (call) call.live = true; }
+  else if (m.type === 'agent') agent = m.state;
+  else if (m.type === 'usage') seconds = m.seconds;
+  else if (m.type === 'transcript') transcript(m.role, m.delta);
+  else if (m.type === 'task') task(m);
+  else if (m.type === 'note') add('note', m.text);
+  else if (m.type === 'result') { if (m.details) add('details', m.details); }
+  else if (m.type === 'flush') call?.flush?.();
+  else if (m.type === 'error') add('error', m.message);
+  else if (m.type === 'ended') {
+    if (m.reason === 'idle') add('note', t.silence);
+    else if (!['closed', 'failed', 'replaced'].includes(m.reason)) add('note', `${t.lost} (${m.reason})`);
+    hangUp();
+  }
+  render();
+};
+
+// ---- calls ----
+
+async function start() {
+  const voice = voices.find((v) => v.id === $('voice').value);
+  if (!voice || call) return;
+  const mine = (call = { live: false, close: [] });
+  seconds = 0;
+  render();
+  // Created within the click, or the browser will not let it make sound.
+  const audio = new AudioContext();
+  mine.close.push(() => audio.close());
+  try {
+    let mic;
+    try {
+      mic = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (e) {
+      throw new Error(t.noMic + e.message);
+    }
+    mine.close.push(() => mic.getTracks().forEach((track) => track.stop()));
+    if (call !== mine) return end(mine);
+    const source = audio.createMediaStreamSource(mic);
+    meter(mine, audio, source);
+    const sdp = voice.transport === 'webrtc' ? await webrtc(mine, mic) : await pcm(mine, audio, source);
+    if (call !== mine) return end(mine);
+    send({ type: 'start', voice: voice.id, language: $('language').value, sdp });
+  } catch (e) {
+    add('error', e.message);
+    if (call === mine) hangUp();
+    else end(mine);
+  }
+}
+
+function end(c) {
+  for (const f of c.close.splice(0)) f();
+}
+
+function hangUp() {
+  const c = call;
+  call = null;
+  if (c) end(c);
+  render();
+}
+
+/** The browser and the provider talk directly; the local server only passes the handshake on. */
+async function webrtc(mine, mic) {
+  const pc = new RTCPeerConnection();
+  mine.close.push(() => pc.close());
+  for (const track of mic.getAudioTracks()) pc.addTrack(track, mic);
+  pc.ontrack = (e) => { $('out').srcObject = new MediaStream([e.track]); };
+  mine.close.push(() => { $('out').srcObject = null; });
+  pc.createDataChannel('oai-events'); // Required by the provider. Events reach us through the server.
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed' && call === mine) send({ type: 'stop' });
+  };
+  mine.answer = (sdp) => pc.setRemoteDescription({ type: 'answer', sdp }).catch((e) => add('error', e.message));
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise((resolve) => {
+    if (pc.iceGatheringState === 'complete') return resolve();
+    setTimeout(resolve, 2000);
+    pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();
+  });
+  return pc.localDescription.sdp;
+}
+
+/** Audio goes through the local server in both directions. */
+async function pcm(mine, audio, source) {
+  await audio.audioWorklet.addModule('/worklet.js');
+  const mic = new AudioWorkletNode(audio, 'mic', { numberOfOutputs: 0 });
+  mic.port.onmessage = ({ data }) => {
+    if (mine.live && ws.readyState === WebSocket.OPEN) ws.send(data);
+  };
+  source.connect(mic);
+  const speaker = new AudioWorkletNode(audio, 'speaker', { numberOfInputs: 0, outputChannelCount: [1] });
+  speaker.connect(audio.destination);
+  mine.play = (data) => speaker.port.postMessage(data, [data]);
+  mine.flush = () => speaker.port.postMessage('flush');
+}
+
+/** Shows that the microphone works. */
+function meter(mine, audio, source) {
+  const analyser = audio.createAnalyser();
+  analyser.fftSize = 512;
+  source.connect(analyser);
+  const samples = new Float32Array(analyser.fftSize);
+  const timer = setInterval(() => {
+    analyser.getFloatTimeDomainData(samples);
+    const loud = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+    $('level').style.setProperty('--loud', (1 + Math.min(loud * 8, 1)).toFixed(2));
+  }, 80);
+  mine.close.push(() => clearInterval(timer));
+}
+
+$('go').onclick = () => {
+  if (!call) return void start();
+  send({ type: 'stop' });
+  hangUp();
+};
+$('form').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('typed').value.trim();
+  if (!text) return;
+  send({ type: 'typed', text });
+  add('user', text);
+  $('typed').value = '';
+};
+render();

@@ -1,0 +1,174 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { Hub } from './hub.js';
+import type { Voice } from './voices/types.js';
+import page from '../web/index.html';
+import app from '../web/app.js';
+import worklet from '../web/worklet.js';
+
+const ASSETS: Record<string, [string, string]> = {
+  '/': ['text/html; charset=utf-8', page],
+  '/app.js': ['text/javascript; charset=utf-8', app],
+  '/worklet.js': ['text/javascript; charset=utf-8', worklet],
+};
+
+/**
+ * The page the user talks through. It only listens on this machine, and the WebSocket needs the
+ * token from the URL, because whoever holds it can tell the agent what to do.
+ */
+export class TalkServer {
+  private readonly token = randomBytes(16).toString('hex');
+  private readonly http: Server;
+  private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: 1 << 20 });
+  private client?: WebSocket;
+
+  constructor(
+    private readonly hub: Hub,
+    private readonly voices: Voice[],
+    private readonly defaultVoice?: string,
+  ) {
+    this.http = createServer((req, res) => {
+      const asset = ASSETS[new URL(req.url ?? '/', 'http://localhost').pathname];
+      if (req.method !== 'GET' || !isLocal(req) || !asset) {
+        res.writeHead(asset ? 403 : 404).end();
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': asset[0],
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+      });
+      res.end(asset[1]);
+    });
+    this.http.on('upgrade', (req, socket, head) => {
+      if (!isLocal(req) || !this.authorized(req)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+        return;
+      }
+      this.sockets.handleUpgrade(req, socket, head, (ws) => this.serve(ws));
+    });
+    hub.onEvent = (e) => this.send(e);
+    hub.onAudio = (pcm) => {
+      // A stalled tab must not pile up speech in memory.
+      if (this.client && this.client.bufferedAmount < 1 << 20) this.client.send(pcm);
+    };
+  }
+
+  get pageOpen() {
+    return !!this.client;
+  }
+
+  get url() {
+    return `http://localhost:${(this.http.address() as AddressInfo).port}/?t=${this.token}`;
+  }
+
+  /** Uses the next free port, since several agents can be talked to at the same time. */
+  async listen(port: number): Promise<void> {
+    for (let p = port; ; p++) {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          this.http.once('error', reject);
+          this.http.listen(p, '127.0.0.1', () => {
+            this.http.off('error', reject);
+            resolve();
+          });
+        });
+        return;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EADDRINUSE' || p >= port + 50) throw e;
+      }
+    }
+  }
+
+  close() {
+    this.client?.terminate();
+    this.http.close();
+  }
+
+  private authorized(req: IncomingMessage): boolean {
+    const given = Buffer.from(new URL(req.url ?? '/', 'http://localhost').searchParams.get('t') ?? '');
+    const token = Buffer.from(this.token);
+    return given.length === token.length && timingSafeEqual(given, token);
+  }
+
+  private send(message: object) {
+    this.client?.send(JSON.stringify(message));
+  }
+
+  private serve(ws: WebSocket) {
+    // One page at a time: two microphones would talk over each other.
+    const old = this.client;
+    this.client = ws;
+    if (old) {
+      this.hub.stop('replaced');
+      old.close(4001, 'opened elsewhere');
+    }
+    ws.on('message', (data, isBinary) => {
+      if (this.client !== ws) return;
+      if (isBinary) return this.hub.audioIn(data as Buffer);
+      void this.handle(String(data));
+    });
+    ws.on('error', () => {});
+    ws.on('close', () => {
+      if (this.client !== ws) return;
+      this.client = undefined;
+      // Closing the tab hangs up. Otherwise the provider would keep charging.
+      this.hub.stop();
+    });
+    this.send({
+      type: 'hello',
+      agent: this.hub.agent,
+      voice: this.defaultVoice,
+      voices: this.voices.map((v) => ({
+        id: v.id,
+        label: v.label,
+        transport: v.transport,
+        unavailable: v.unavailable(),
+      })),
+    });
+  }
+
+  private async handle(raw: string) {
+    let m: Record<string, unknown>;
+    try {
+      m = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (m.type === 'stop') return this.hub.stop();
+    if (m.type === 'typed') {
+      const text = String(m.text ?? '').trim();
+      if (text) this.hub.type(text);
+      return;
+    }
+    if (m.type !== 'start') return;
+    try {
+      const voice = this.voices.find((v) => v.id === m.voice);
+      if (!voice) throw new Error('Unknown voice');
+      const why = voice.unavailable();
+      if (why) throw new Error(`${voice.label} ${why}`);
+      const answer = await this.hub.start(voice, {
+        language: /^[a-z]{2,3}$/.test(String(m.language)) ? String(m.language) : 'en',
+        sdp: typeof m.sdp === 'string' ? m.sdp : undefined,
+      });
+      if (answer) this.send({ type: 'answer', sdp: answer });
+    } catch (e) {
+      this.send({ type: 'error', message: (e as Error).message });
+      this.send({ type: 'ended', reason: 'failed' });
+    }
+  }
+}
+
+/**
+ * Keeps other websites out. Checking the host name stops DNS rebinding; the port is left open
+ * because an SSH tunnel may use a different one.
+ */
+function isLocal(req: IncomingMessage): boolean {
+  const { host, origin } = req.headers;
+  if (!host || !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return false;
+  return !origin || origin === `http://${host}`;
+}

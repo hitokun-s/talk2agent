@@ -1,0 +1,44 @@
+{
+  "name": "talk2agent",
+  "version": "0.1.0",
+  "description": "Talk to the coding agent you already have open. Swap the voice, swap the agent.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "talk2agent": "dist/server.mjs"
+  },
+  "files": [
+    "dist",
+    "skills",
+    ".claude-plugin",
+    ".mcp.json"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "voice",
+    "mcp",
+    "gpt-live",
+    "fish-audio"
+  ],
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@msgpack/msgpack": "^3.1.3",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.3",
+    "zod": "^4.6.7"
+  }
+}

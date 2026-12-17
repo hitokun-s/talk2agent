@@ -1,0 +1,31 @@
+{
+  "description": "Passes on what the user says while Claude is working, and keeps Claude listening between tasks.",
+  "hooks": {
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:talk2agent:voice",
+            "tool": "talk_hook",
+            "input": { "event": "PostToolBatch", "agent_id": "${agent_id}" },
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:talk2agent:voice",
+            "tool": "talk_hook",
+            "input": { "event": "Stop", "agent_id": "${agent_id}" },
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

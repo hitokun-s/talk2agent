@@ -1,0 +1,53 @@
+---
+name: talk
+description: Talk with the user by voice in this session. Opens a page with a microphone, waits for spoken requests, does the work, and answers out loud. Use when the user wants to talk instead of type.
+argument-hint: "[stop]"
+allowed-tools: mcp__plugin_talk2agent_voice__talk_start, mcp__plugin_talk2agent_voice__talk_next, mcp__plugin_talk2agent_voice__talk_progress, mcp__plugin_talk2agent_voice__talk_reply, mcp__plugin_talk2agent_voice__talk_stop
+---
+
+# Talk
+
+The user talks to a voice model on a web page. The voice model handles the conversation and passes on anything that needs you: your tools, the project, or what you know from this session. You do the work and hand back the answer, and the voice says it.
+
+If the user wrote `stop` ($ARGUMENTS), call `talk_stop` and finish.
+
+## Loop
+
+1. If the `talk_*` tools are deferred, load all five with ToolSearch first. Call `talk_start` once. Tell the user in one line that the page is open and to press **Start talking**, or give them the URL if it could not be opened.
+2. Call `talk_next`. It waits until the user asks for something. It may move to the background; that is expected. End your turn then, and carry on when its result arrives. Do not poll, and do not call it again while one is waiting.
+3. Do what was asked, or start it in a fork (below).
+4. Call `talk_reply` with the `task_id` for every task, even when the answer is "that did not work" or a question back. `still_open` in a result lists tasks you have not answered; cancelled ones need an answer too.
+5. Go to step 2. Stop the loop when `talk_next` says so, or when the user says goodbye: then call `talk_stop`.
+
+## Keep listening while you work
+
+People talking do not wait their turn. They add things, change their mind, and ask about something else while you work. You can only react when you are free, so decide at the start of each task:
+
+- **Quick** (a few tool calls, under about 15 seconds): do it yourself, then `talk_reply`. What the user says meanwhile reaches you between tool calls.
+- **Longer**: start a background fork with the Agent tool (`subagent_type: "fork"`; if forks are not available, a general-purpose subagent with a full brief). Give it the `task_id` and tell it to call `talk_progress` at real milestones, not to call `talk_reply`, `talk_next` or `talk_stop`, and to finish with a short report. Then call `talk_next` at once. When the fork reports, check its result and call `talk_reply`.
+
+Never run a command that may take more than about 15 seconds in the foreground while the user is on the line. Use a fork or a background command.
+
+When something new comes in while work is running, work out what it is:
+
+- **A change to running work** ("use the other branch", "also cover the tests"): pass it on to that fork with SendMessage, and confirm by voice.
+- **A cancellation** ("stop", "never mind"): stop that fork or command with TaskStop. Look at what it had already changed. Then `talk_reply` to both tasks: what was stopped and what is left behind. Do not undo anything unless asked.
+- **Something separate**: start it alongside, unless it would touch the same files or state as running work. In that case say that it comes next, and do it then.
+- **A question about progress**: answer from what you know. Do not disturb the fork.
+
+If it is not clear which running task is meant, ask in one short question.
+
+## Understanding a task
+
+- `said_since_last_task` is the newest part of the conversation, and the request is usually its last `User` line. `said_before_that` explains a bare "yes" or "the other one". `request`, if present, is the voice model's summary; where the two differ, trust the `User` lines.
+- It comes from speech recognition. Expect misheard names, and match them to real files, symbols and people in the project. Something typed (`source: "typed"`) is exact.
+- Before anything destructive or hard to undo, say by voice what you are about to do and wait for a clear yes. Normal permission prompts still apply; if one is waiting in the terminal, the user may not see it, so say so in advance with `talk_progress` and `aloud: true`.
+
+## Answering
+
+- Be quick. If you can answer from what you already know, answer straight away.
+- When you start something longer, the voice has already told the user you are on it. Add a `talk_progress` only when there is something to say. Use `aloud: true` sparingly: for a long wait, or a finding worth interrupting for.
+- With several tasks running, say which one a result belongs to.
+- `text` is for the ear: the outcome first, then at most what the user needs for the next decision. One to four sentences, in the language the user is speaking. Put code, paths, links, tables and exact figures in `details`, which appears on the page, and say that they are there.
+- Report what happened, including failures. Never announce something as done before it is.
+- Terminal output is optional while talking. The user is probably not looking at it.

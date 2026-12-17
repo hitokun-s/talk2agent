@@ -1,0 +1,239 @@
+import { randomUUID } from 'node:crypto';
+import WebSocket from 'ws';
+import type { Config } from '../config.js';
+import { HANDOFF_RULES, earlier, persona } from '../prompt.js';
+import { splitForSpeech } from '../text.js';
+import type { ConnectOptions, Voice, VoiceEvents, VoiceSession } from './types.js';
+
+const API = 'https://api.openai.com/v1/live/sessions';
+const WS_API = 'wss://api.openai.com/v1/live/sessions';
+
+/** A delegation arrives before the transcript of the words that caused it. Wait this long for it. */
+const TRANSCRIPT_LAG_MS = 400;
+/** But when delegations keep coming, hand over after this long at the latest. */
+const MAX_WAIT_MS = 3000;
+const ATTACH_TRIES = 3;
+
+export interface GptLiveDeps {
+  fetch: typeof fetch;
+  openSocket(url: string, headers: Record<string, string>): WebSocket;
+}
+
+const realDeps: GptLiveDeps = {
+  fetch: (...a) => fetch(...a),
+  openSocket: (url, headers) => new WebSocket(url, { headers }),
+};
+
+/**
+ * OpenAI GPT-Live with client delegation. Audio goes straight between the browser and OpenAI over
+ * WebRTC; this process attaches to the same session by WebSocket to see transcripts and
+ * delegations and to send results. The API key therefore never reaches the browser.
+ */
+export function gptLive(config: Config, deps: GptLiveDeps = realDeps): Voice {
+  return {
+    id: 'gpt-live',
+    label: 'GPT-Live',
+    transport: 'webrtc',
+    unavailable: () => (config.openaiKey ? null : 'needs an OpenAI API key'),
+    connect: (options, events) => connect(config, deps, options, events),
+  };
+}
+
+async function connect(
+  config: Config,
+  deps: GptLiveDeps,
+  options: ConnectOptions,
+  events: VoiceEvents,
+): Promise<VoiceSession> {
+  const voice = config.gptLiveVoice ?? defaultVoice(options.language);
+  const res = await deps.fetch(API, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${config.openaiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      session: {
+        model: config.gptLiveModel,
+        instructions: instructions(options),
+        delegation: { type: 'client' },
+        ...(voice ? { audio: { output: { voice } } } : {}),
+      },
+      transport: { type: 'webrtc', sdp: options.sdp },
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`OpenAI refused the session (HTTP ${res.status}): ${await reason(res)}`);
+  const created = (await res.json()) as { session: { id: string }; transport: { sdp: string } };
+  return new GptLiveSession(config.openaiKey!, deps, created.session.id, created.transport.sdp, events);
+}
+
+class GptLiveSession implements VoiceSession {
+  private ws?: WebSocket;
+  private readonly unsent: string[] = [];
+  private readonly seen = new Set<string>();
+  private readonly delegations = new Set<string>();
+  /** Delegations received but not yet raised as a task. */
+  private pending: { id: string; at: number }[] = [];
+  private timer?: NodeJS.Timeout;
+  private attempts = 0;
+  private started = false;
+  private over = false;
+
+  constructor(
+    private readonly key: string,
+    private readonly deps: GptLiveDeps,
+    private readonly id: string,
+    readonly answer: string,
+    private readonly events: VoiceEvents,
+  ) {
+    this.attach();
+  }
+
+  note(text: string, taskId?: string) {
+    this.append('session.thinking.append', text, taskId);
+  }
+
+  speak(text: string, taskId?: string) {
+    this.append('session.commentary.append', text, taskId);
+  }
+
+  close() {
+    if (this.over) return;
+    this.send({ type: 'session.close' });
+    // OpenAI answers with session.closed; do not wait for it forever.
+    setTimeout(() => this.finish('closed'), 3000).unref();
+  }
+
+  private append(type: string, text: string, taskId?: string) {
+    const delegation_id = taskId && this.delegations.has(taskId) ? taskId : null;
+    for (const content of splitForSpeech(text)) this.send({ type, delegation_id, content });
+  }
+
+  private send(event: Record<string, unknown>) {
+    if (this.over) return;
+    const data = JSON.stringify({ event_id: `t2a_${randomUUID()}`, ...event });
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(data);
+    else this.unsent.push(data);
+  }
+
+  private attach() {
+    this.attempts++;
+    const ws = this.deps.openSocket(`${WS_API}/${encodeURIComponent(this.id)}/attach`, {
+      Authorization: `Bearer ${this.key}`,
+    });
+    this.ws = ws;
+    ws.on('open', () => {
+      for (const data of this.unsent.splice(0)) ws.send(data);
+      this.ready();
+    });
+    ws.on('message', (raw) => this.receive(String(raw)));
+    ws.on('error', (e) => {
+      if (this.attempts >= ATTACH_TRIES) this.events.error(`Lost the link to GPT-Live: ${e.message}`);
+    });
+    ws.on('close', () => {
+      if (this.over) return;
+      if (this.attempts >= ATTACH_TRIES) return this.finish('connection lost');
+      setTimeout(() => !this.over && this.attach(), 300 * this.attempts).unref();
+    });
+  }
+
+  private ready() {
+    if (this.started) return;
+    this.started = true;
+    this.events.ready();
+  }
+
+  private receive(raw: string) {
+    const e = JSON.parse(raw);
+    // Attaching replays the last three seconds, so the same event can arrive twice.
+    if (e.event_id) {
+      if (this.seen.has(e.event_id)) return;
+      this.seen.add(e.event_id);
+    }
+    this.attempts = 0;
+    switch (e.type) {
+      case 'session.input_transcript.delta':
+        return this.events.transcript('user', e.delta ?? '');
+      case 'session.output_transcript.delta':
+        return this.events.transcript('assistant', e.delta ?? '');
+      case 'session.delegation.created':
+        if (e.delegation?.target === 'client') this.delegated(e.delegation.id);
+        return;
+      case 'session.usage.updated':
+        return this.events.usage(e.usage?.seconds ?? 0);
+      case 'error':
+        return this.events.error(e.error?.message ?? 'GPT-Live reported an error');
+      case 'session.closed':
+        if (e.usage?.seconds) this.events.usage(e.usage.seconds);
+        return this.finish(e.reason === 'close_requested' ? 'closed' : (e.reason ?? 'closed'));
+    }
+  }
+
+  /**
+   * One spoken request can raise several delegations. Those that arrive while the transcript is
+   * still catching up become one task, answered through the last of them.
+   */
+  private delegated(id: string) {
+    this.delegations.add(id);
+    const now = Date.now();
+    this.pending.push({ id, at: now });
+    clearTimeout(this.timer);
+    const latest = this.pending[0]!.at + MAX_WAIT_MS;
+    this.timer = setTimeout(() => this.raise(), Math.max(0, Math.min(now + TRANSCRIPT_LAG_MS, latest) - now));
+  }
+
+  private raise() {
+    const ids = this.pending.map((p) => p.id);
+    this.pending = [];
+    const id = ids.pop();
+    if (!id || this.over) return;
+    for (const other of ids) this.note('This is being handled together with the request after it.', other);
+    this.events.task(id);
+  }
+
+  private finish(why: string) {
+    if (this.over) return;
+    this.over = true;
+    clearTimeout(this.timer);
+    this.ws?.close();
+    this.events.closed(why);
+  }
+}
+
+function instructions({ language, history }: ConnectOptions): string {
+  return `${persona(language)}
+
+Backchannel policy: Use moderate backchannels. Acknowledge naturally without competing with the main response.
+
+Interruption policy: Stop speaking when the user interrupts. Listen to what they say.
+
+Delegation policy:
+Backend tools:
+- Coding agent: everything the agent in the terminal can do, including its memory of the session.
+
+"Hand over" below means: delegate to the backend.
+${HANDOFF_RULES}
+
+While the backend works, acknowledge in a few words and then stay quiet, or keep chatting if the user does.${earlier(history)}`;
+}
+
+/** GPT-Live's default voice is English. These are voices made for the other languages. */
+function defaultVoice(language: string): string | undefined {
+  const voices: Record<string, string> = {
+    ja: 'harema',
+    ko: 'noeul',
+    es: 'luciernaga',
+    pt: 'bossa',
+    de: 'nuri',
+    fr: 'brise',
+    hi: 'nira',
+  };
+  return voices[language];
+}
+
+async function reason(res: Response): Promise<string> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text).error?.message ?? text.slice(0, 300);
+  } catch {
+    return text.slice(0, 300);
+  }
+}

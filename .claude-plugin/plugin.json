@@ -1,0 +1,23 @@
+{
+  "name": "talk2agent",
+  "version": "0.1.0",
+  "description": "Talk to the Claude Code session you already have open, by voice. GPT-Live or Fish Audio Live holds the conversation; Claude Code does the work.",
+  "author": { "name": "hitokun-s", "url": "https://github.com/hitokun-s" },
+  "repository": "https://github.com/hitokun-s/talk2agent",
+  "license": "MIT",
+  "keywords": ["voice", "speech", "gpt-live", "fish-audio", "mcp"],
+  "userConfig": {
+    "openai_api_key": {
+      "type": "string",
+      "title": "OpenAI API key",
+      "description": "For GPT-Live, and for the conversation model behind Fish Audio Live. Leave empty to use OPENAI_API_KEY from your environment.",
+      "sensitive": true
+    },
+    "fish_api_key": {
+      "type": "string",
+      "title": "Fish Audio API key",
+      "description": "Only for Fish Audio Live. Leave empty to use FISH_API_KEY from your environment.",
+      "sensitive": true
+    }
+  }
+}
