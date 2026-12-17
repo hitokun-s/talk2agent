@@ -43335,6 +43335,42 @@ var FishSocket = class {
   }
 };
 
+// src/text.ts
+function estimateTokens(text) {
+  let n = 0;
+  for (const ch of text) n += ch.codePointAt(0) < 11904 ? 0.34 : 1.2;
+  return Math.ceil(n);
+}
+function splitForSpeech(text, maxTokens = 400) {
+  const out = [];
+  let cur = "";
+  const push = () => {
+    if (cur.trim()) out.push(cur.trim());
+    cur = "";
+  };
+  for (const sentence of text.match(/[^。．.!?！？\n]*[。．.!?！？\n]+|[^。．.!?！？\n]+$/g) ?? []) {
+    if (estimateTokens(cur + sentence) > maxTokens) push();
+    if (estimateTokens(sentence) <= maxTokens) {
+      cur += sentence;
+      continue;
+    }
+    for (const ch of sentence) {
+      if (estimateTokens(cur + ch) > maxTokens) push();
+      cur += ch;
+    }
+  }
+  push();
+  return out;
+}
+async function reason(res) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text).error?.message ?? text.slice(0, 300);
+  } catch {
+    return text.slice(0, 300);
+  }
+}
+
 // src/voices/llm.ts
 function chatCompletions(config3) {
   return async ({ messages, tools, signal, onText }) => {
@@ -43351,7 +43387,9 @@ function chatCompletions(config3) {
       signal
     });
     if (!res.ok || !res.body) {
-      throw new Error(`The conversation model failed (HTTP ${res.status}): ${(await res.text()).slice(0, 300)}`);
+      throw new Error(
+        `${config3.llmModel} at ${new URL(config3.llmBaseUrl).host}, which writes the words for this voice, failed (HTTP ${res.status}): ${await reason(res)}`
+      );
     }
     const calls = [];
     for await (const data of sse(res.body)) {
@@ -43394,7 +43432,7 @@ function fishLive(config3, deps = {}) {
     transport: "pcm",
     unavailable() {
       if (!config3.fishKey) return "needs a Fish Audio API key";
-      if (!config3.llmKey) return "needs a key for the conversation model (OpenAI, or T2A_LLM_*)";
+      if (!config3.llmKey) return "needs a key for the model that writes its words (OpenAI, or T2A_LLM_*)";
       return null;
     },
     async connect(options, events) {
@@ -43552,36 +43590,6 @@ function explain(code, detail) {
 
 // src/voices/gpt-live.ts
 import { randomUUID } from "node:crypto";
-
-// src/text.ts
-function estimateTokens(text) {
-  let n = 0;
-  for (const ch of text) n += ch.codePointAt(0) < 11904 ? 0.34 : 1.2;
-  return Math.ceil(n);
-}
-function splitForSpeech(text, maxTokens = 400) {
-  const out = [];
-  let cur = "";
-  const push = () => {
-    if (cur.trim()) out.push(cur.trim());
-    cur = "";
-  };
-  for (const sentence of text.match(/[^。．.!?！？\n]*[。．.!?！？\n]+|[^。．.!?！？\n]+$/g) ?? []) {
-    if (estimateTokens(cur + sentence) > maxTokens) push();
-    if (estimateTokens(sentence) <= maxTokens) {
-      cur += sentence;
-      continue;
-    }
-    for (const ch of sentence) {
-      if (estimateTokens(cur + ch) > maxTokens) push();
-      cur += ch;
-    }
-  }
-  push();
-  return out;
-}
-
-// src/voices/gpt-live.ts
 var API = "https://api.openai.com/v1/live/sessions";
 var WS_API = "wss://api.openai.com/v1/live/sessions";
 var TRANSCRIPT_LAG_MS = 400;
@@ -43769,14 +43777,6 @@ function defaultVoice(language) {
     hi: "nira"
   };
   return voices2[language];
-}
-async function reason(res) {
-  const text = await res.text();
-  try {
-    return JSON.parse(text).error?.message ?? text.slice(0, 300);
-  } catch {
-    return text.slice(0, 300);
-  }
 }
 
 // package.json

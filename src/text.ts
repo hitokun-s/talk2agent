@@ -30,3 +30,13 @@ export function splitForSpeech(text: string, maxTokens = 400): string[] {
   push();
   return out;
 }
+
+/** The readable part of an HTTP error body. */
+export async function reason(res: Response): Promise<string> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text).error?.message ?? text.slice(0, 300);
+  } catch {
+    return text.slice(0, 300);
+  }
+}

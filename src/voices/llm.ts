@@ -1,4 +1,5 @@
 import type { Config } from '../config.js';
+import { reason } from '../text.js';
 
 export interface ToolCall {
   id: string;
@@ -39,7 +40,9 @@ export function chatCompletions(config: Config): Llm {
       signal,
     });
     if (!res.ok || !res.body) {
-      throw new Error(`The conversation model failed (HTTP ${res.status}): ${(await res.text()).slice(0, 300)}`);
+      throw new Error(
+        `${config.llmModel} at ${new URL(config.llmBaseUrl).host}, which writes the words for this voice, failed (HTTP ${res.status}): ${await reason(res)}`,
+      );
     }
     const calls: ToolCall[] = [];
     for await (const data of sse(res.body)) {

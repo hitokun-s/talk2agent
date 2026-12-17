@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import type { Config } from '../config.js';
 import { HANDOFF_RULES, earlier, persona } from '../prompt.js';
-import { splitForSpeech } from '../text.js';
+import { reason, splitForSpeech } from '../text.js';
 import type { ConnectOptions, Voice, VoiceEvents, VoiceSession } from './types.js';
 
 const API = 'https://api.openai.com/v1/live/sessions';
@@ -227,13 +227,4 @@ function defaultVoice(language: string): string | undefined {
     hi: 'nira',
   };
   return voices[language];
-}
-
-async function reason(res: Response): Promise<string> {
-  const text = await res.text();
-  try {
-    return JSON.parse(text).error?.message ?? text.slice(0, 300);
-  } catch {
-    return text.slice(0, 300);
-  }
 }

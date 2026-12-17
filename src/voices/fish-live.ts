@@ -27,7 +27,7 @@ export function fishLive(config: Config, deps: FishLiveDeps = {}): Voice {
     transport: 'pcm',
     unavailable() {
       if (!config.fishKey) return 'needs a Fish Audio API key';
-      if (!config.llmKey) return 'needs a key for the conversation model (OpenAI, or T2A_LLM_*)';
+      if (!config.llmKey) return 'needs a key for the model that writes its words (OpenAI, or T2A_LLM_*)';
       return null;
     },
     async connect(options, events) {
