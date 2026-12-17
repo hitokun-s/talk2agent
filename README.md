@@ -65,8 +65,8 @@ Environment variables, all optional.
 | `T2A_ENV_FILE` | | Read the variables in this table from a `.env` file |
 | `T2A_VOICE` | first usable | `gpt-live` or `fish-live` |
 | `T2A_GPT_LIVE_MODEL` | `gpt-live-1.1` | |
-| `T2A_GPT_LIVE_VOICE` | by language | A [GPT-Live voice](https://developers.openai.com/api/docs/guides/live-conversations#voice-options) |
-| `T2A_FISH_VOICE` | Fish default | A Fish Voice Library reference ID |
+| `T2A_GPT_LIVE_VOICE` | chosen on the page | A [GPT-Live voice](https://developers.openai.com/api/docs/guides/live-conversations#voice-options) |
+| `T2A_FISH_VOICE` | chosen on the page | A Fish Voice Library reference ID |
 | `T2A_LLM_MODEL` | `gpt-6-luna` | Writes the words for Fish Audio Live |
 | `T2A_LLM_BASE_URL`, `T2A_LLM_API_KEY` | OpenAI | Any server with Chat Completions, streaming and tools |
 | `T2A_LLM_EFFORT` | `none` on OpenAI | Sent as `reasoning_effort` |

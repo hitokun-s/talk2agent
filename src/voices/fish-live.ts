@@ -2,10 +2,10 @@ import type { Config } from '../config.js';
 import { HANDOFF_RULES, earlier, persona } from '../prompt.js';
 import { FishDialogue } from './fish-dialogue.js';
 import { FishSocket, type FishEvent, type FishSocketOptions } from './fish-socket.js';
+import { FISH_SPEAKERS, pickSpeaker } from './speakers.js';
 import { chatCompletions, type Llm } from './llm.js';
 import type { ConnectOptions, Voice, VoiceEvents, VoiceSession } from './types.js';
 
-const LANGUAGES = ['en', 'zh', 'ja', 'es', 'pt', 'fr', 'de', 'ko'];
 /** Session time limit, server restart, server busy: a new connection can continue the talk. */
 const RECONNECT = new Set([4413, 1012, 4429, 1006]);
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -25,6 +25,7 @@ export function fishLive(config: Config, deps: FishLiveDeps = {}): Voice {
     id: 'fish-live',
     label: 'Fish Audio Live 3',
     transport: 'pcm',
+    speakers: FISH_SPEAKERS,
     unavailable() {
       if (!config.fishKey) return 'needs a Fish Audio API key';
       if (!config.llmKey) return 'needs a key for the model that writes its words (OpenAI, or T2A_LLM_*)';
@@ -90,11 +91,11 @@ class FishLiveSession implements VoiceSession {
     return new Promise((resolve, reject) => {
       let live = false;
       const timer = setTimeout(() => reject(new Error('Fish Audio did not answer in time')), CONNECT_TIMEOUT_MS);
-      const { language } = this.options;
+      const language = this.options.language in FISH_SPEAKERS ? this.options.language : 'en';
       this.socket = new FishSocket({
         key: this.config.fishKey!,
-        language: LANGUAGES.includes(language) ? language : 'en',
-        voice: this.config.fishVoice,
+        language,
+        voice: pickSpeaker(FISH_SPEAKERS, language, this.options.speaker, this.config.fishVoice),
         open: this.deps.open,
         onEvent: (e) => {
           if (e.type === 'session.started') {

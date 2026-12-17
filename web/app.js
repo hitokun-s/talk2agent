@@ -1,6 +1,6 @@
 const TEXT = {
   en: {
-    voice: 'Voice', language: 'Language', start: 'Start talking', stop: 'Hang up', send: 'Send',
+    voice: 'Voice', language: 'Language', speaker: 'Speaker', f: 'female', m: 'male', start: 'Start talking', stop: 'Hang up', send: 'Send',
     placeholder: 'Type names, paths or links here',
     hint: 'Press “Start talking” and ask for anything you would type in the terminal. Work that takes a while goes on while you chat.',
     connecting: 'Connecting…', idle: 'Not connected', listening: 'Agent is ready', working: 'Agent is working',
@@ -14,7 +14,7 @@ const TEXT = {
     lost: 'The connection was lost.', minutes: 'min',
   },
   ja: {
-    voice: '声', language: '言語', start: '話し始める', stop: '通話を終える', send: '送る',
+    voice: '声', language: '言語', speaker: '話し手', f: '女性', m: '男性', start: '話し始める', stop: '通話を終える', send: '送る',
     placeholder: '名前・パス・リンクなどはここに入力',
     hint: '「話し始める」を押して、ターミナルに打つのと同じことを声で頼んでください。時間のかかる作業の間も、会話を続けられます。',
     connecting: 'つないでいます…', idle: '未接続', listening: 'エージェントは待機中', working: 'エージェントが作業中',
@@ -45,8 +45,18 @@ const save = (key, value) => { try { localStorage.setItem(key, value); } catch {
 
 for (const [id, name] of Object.entries(LANGUAGES)) $('language').append(new Option(name, id));
 $('language').value = saved('language') ?? (LANGUAGES[system] ? system : 'en');
-$('language').onchange = () => save('language', $('language').value);
-$('voice').onchange = () => save('voice', $('voice').value);
+$('language').onchange = () => { save('language', $('language').value); speakers(); };
+$('voice').onchange = () => { save('voice', $('voice').value); speakers(); };
+$('speaker').onchange = () => save(speakerKey(), $('speaker').value);
+
+/** Remembered per voice and language, because nobody speaks them all. */
+const speakerKey = () => `speaker:${$('voice').value}:${$('language').value}`;
+function speakers() {
+  const list = voices.find((v) => v.id === $('voice').value)?.speakers[$('language').value] ?? [];
+  $('speaker').replaceChildren(...list.map((s) => new Option(`${s.name} · ${t[s.kind]}`, s.id)));
+  const last = saved(speakerKey());
+  if (list.some((s) => s.id === last)) $('speaker').value = last;
+}
 
 let voices = [];
 let call = null; // the conversation in progress, see start()
@@ -61,7 +71,7 @@ function render() {
   document.body.classList.toggle('live', live);
   $('go').textContent = call ? t.stop : t.start;
   $('go').disabled = !!closedForGood || !voices.some((v) => !v.unavailable);
-  $('voice').disabled = $('language').disabled = !!call;
+  $('voice').disabled = $('language').disabled = $('speaker').disabled = !!call;
   $('typed').disabled = $('send').disabled = !live;
   const minutes = seconds ? ` · ${(seconds / 60).toFixed(1)} ${t.minutes}` : '';
   const idle = voices.length && voices.every((v) => v.unavailable) ? t.blocked : t.idle;
@@ -121,7 +131,10 @@ ws.onmessage = ({ data }) => {
     }
     const usable = (id) => voices.some((v) => v.id === id && !v.unavailable);
     const pick = [saved('voice'), m.voice, ...voices.map((v) => v.id)].find(usable);
-    if (pick) $('voice').value = pick;
+    if (pick) {
+      $('voice').value = pick;
+      speakers();
+    }
     else {
       $('hint').remove();
       add('error', [t.noVoice, ...voices.map((v) => `${v.label}: ${v.unavailable}`)].join('\n'));
@@ -170,7 +183,7 @@ async function start() {
     meter(mine, audio, source);
     const sdp = voice.transport === 'webrtc' ? await webrtc(mine, mic) : await pcm(mine, audio, source);
     if (call !== mine) return end(mine);
-    send({ type: 'start', voice: voice.id, language: $('language').value, sdp });
+    send({ type: 'start', voice: voice.id, language: $('language').value, speaker: $('speaker').value, sdp });
   } catch (e) {
     add('error', e.message);
     if (call === mine) hangUp();

@@ -10,6 +10,7 @@ function fakeVoice() {
     id: 'fake',
     label: 'Fake',
     transport: 'pcm',
+    speakers: {},
     unavailable: () => null,
     async connect(options, events) {
       state.events = events;

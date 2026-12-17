@@ -3,6 +3,7 @@ import WebSocket from 'ws';
 import type { Config } from '../config.js';
 import { HANDOFF_RULES, earlier, persona } from '../prompt.js';
 import { reason, splitForSpeech } from '../text.js';
+import { GPT_LIVE_SPEAKERS, pickSpeaker } from './speakers.js';
 import type { ConnectOptions, Voice, VoiceEvents, VoiceSession } from './types.js';
 
 const API = 'https://api.openai.com/v1/live/sessions';
@@ -34,6 +35,7 @@ export function gptLive(config: Config, deps: GptLiveDeps = realDeps): Voice {
     id: 'gpt-live',
     label: 'GPT-Live',
     transport: 'webrtc',
+    speakers: GPT_LIVE_SPEAKERS,
     unavailable: () => (config.openaiKey ? null : 'needs an OpenAI API key'),
     connect: (options, events) => connect(config, deps, options, events),
   };
@@ -45,7 +47,7 @@ async function connect(
   options: ConnectOptions,
   events: VoiceEvents,
 ): Promise<VoiceSession> {
-  const voice = config.gptLiveVoice ?? defaultVoice(options.language);
+  const voice = pickSpeaker(GPT_LIVE_SPEAKERS, options.language, options.speaker, config.gptLiveVoice);
   const res = await deps.fetch(API, {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.openaiKey}`, 'Content-Type': 'application/json' },
@@ -213,18 +215,4 @@ Backend tools:
 ${HANDOFF_RULES}
 
 While the backend works, acknowledge in a few words and then stay quiet, or keep chatting if the user does.${earlier(history)}`;
-}
-
-/** GPT-Live's default voice is English. These are voices made for the other languages. */
-function defaultVoice(language: string): string | undefined {
-  const voices: Record<string, string> = {
-    ja: 'harema',
-    ko: 'noeul',
-    es: 'luciernaga',
-    pt: 'bossa',
-    de: 'nuri',
-    fr: 'brise',
-    hi: 'nira',
-  };
-  return voices[language];
 }

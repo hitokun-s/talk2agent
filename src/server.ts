@@ -127,6 +127,7 @@ export class TalkServer {
         id: v.id,
         label: v.label,
         transport: v.transport,
+        speakers: v.speakers,
         unavailable: v.unavailable(),
       })),
     });
@@ -153,6 +154,7 @@ export class TalkServer {
       if (why) throw new Error(`${voice.label} ${why}`);
       const answer = await this.hub.start(voice, {
         language: /^[a-z]{2,3}$/.test(String(m.language)) ? String(m.language) : 'en',
+        speaker: typeof m.speaker === 'string' ? m.speaker : undefined,
         sdp: typeof m.sdp === 'string' ? m.sdp : undefined,
       });
       if (answer) this.send({ type: 'answer', sdp: answer });

@@ -12,6 +12,12 @@ export interface Line {
   text: string;
 }
 
+export interface Speaker {
+  id: string;
+  name: string;
+  kind: 'f' | 'm';
+}
+
 export interface VoiceEvents {
   /** The user can start talking. */
   ready(): void;
@@ -36,6 +42,8 @@ export interface VoiceEvents {
 export interface ConnectOptions {
   /** BCP-47 primary tag, such as `en` or `ja`. */
   language: string;
+  /** One of `Voice.speakers` for that language. */
+  speaker?: string;
   /** What was said before, when the user hangs up and comes back. */
   history: Line[];
   /** `webrtc` transport only: the browser's SDP offer. */
@@ -59,6 +67,8 @@ export interface Voice {
   label: string;
   /** `webrtc`: the browser talks to the provider. `pcm`: audio goes through this process. */
   transport: 'webrtc' | 'pcm';
+  /** Who can speak, by language. The first is the default. */
+  speakers: Record<string, Speaker[]>;
   /** Why this voice cannot be used right now, or null. */
   unavailable(): string | null;
   connect(options: ConnectOptions, events: VoiceEvents): Promise<VoiceSession>;

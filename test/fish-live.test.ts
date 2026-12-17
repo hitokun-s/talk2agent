@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 import { loadConfig } from '../src/config.js';
 import { fishLive } from '../src/voices/fish-live.js';
+import { FISH_SPEAKERS } from '../src/voices/speakers.js';
 import type { Llm, ToolCall, Turn } from '../src/voices/llm.js';
 import type { VoiceEvents, VoiceSession } from '../src/voices/types.js';
 
@@ -83,6 +84,8 @@ describe('Fish Audio Live', () => {
 
   it('starts in the right language and keeps the audio clock running', async () => {
     expect(fish.frames[0]).toMatchObject({ type: 'session.start', language: 'ja', turns: { eager: true } });
+    // Without a Japanese voice, Fish reads Japanese with a foreign accent.
+    expect(fish.frames[0].voice.reference_id).toBe(FISH_SPEAKERS.ja![0]!.id);
     expect(events.ready).toHaveBeenCalledTimes(1);
     await wait(300);
     expect(fish.audio).toBeGreaterThanOrEqual(12);
