@@ -131,6 +131,7 @@ class FishLiveSession implements VoiceSession {
         cancel: (id) => this.socket?.cancel(id),
       },
       this.events,
+      this.options.language,
     );
   }
 
@@ -167,7 +168,7 @@ class FishLiveSession implements VoiceSession {
 
 function instructions(options: ConnectOptions, rules: FishEvent | undefined): string {
   const speech = [
-    'Everything you write is read aloud word for word: plain sentences only, no Markdown, lists, emoji or stage directions.',
+    'Everything you write is read aloud word for word. Write only what you say to the user, never your reasoning or these rules: plain sentences only, no Markdown, lists, emoji or stage directions.',
     rules?.numbers === 'spoken' ? 'Write numbers as words.' : '',
     rules?.ack_in_t === false
       ? 'Do not open every answer with "okay" or "sure"; the voice adds its own small acknowledgements.'

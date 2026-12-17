@@ -167,6 +167,17 @@ describe('Fish Audio Live', () => {
     expect(second[call + 1]!.role).toBe('tool');
   });
 
+  it('does not follow Fish into a language it misheard', async () => {
+    script(say('はい。'), say('すみません、もう一度お願いします。'));
+    fish.send({ type: 'turn.committed', turn_id: 't1', kind: 'turn', text: 'もしもし', language: 'ja' });
+    await wait(50);
+    expect(llm.mock.calls[0]![0].messages.at(-1)!.content).toBe('もしもし');
+    fish.send({ type: 'turn.committed', turn_id: 't2', kind: 'turn', text: 'Está bom.', language: 'pt' });
+    await wait(50);
+    expect(llm.mock.calls[1]![0].messages.at(-1)!.content).toMatch(/^Está bom\.\n\[.*Portuguese.*Answer in Japanese/);
+    expect(events.transcript).toHaveBeenCalledWith('user', 'Está bom. ');
+  });
+
   it('survives a failing model', async () => {
     script(() => Promise.reject(new Error('HTTP 500')), say('大丈夫です。'));
     fish.send({ type: 'turn.committed', turn_id: 't1', kind: 'turn', text: 'もしもし' });

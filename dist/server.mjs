@@ -42902,7 +42902,7 @@ function languageName(tag) {
 function persona(language) {
   return `You are the voice of a coding agent that is already open in the user's terminal. The agent can read and edit the project's files, run commands, use its tools, and search the web. It also remembers everything that was typed or done in that terminal session; you do not. To the user, you and the agent are one assistant: say "I", never "the agent" or "the backend".
 
-Speak ${languageName(language)} unless the user speaks another language; then follow the user. Be warm, natural and brief: one to three short sentences. Never read out code, long paths, URLs or symbols; describe them instead.`;
+Speak ${languageName(language)}, the language the user picked, whatever language their words seem to be in. If they ask you to speak another language, do so from then on. Be warm, natural and brief: one to three short sentences. Never read out code, long paths, URLs or symbols; describe them instead.`;
 }
 var HANDOFF_RULES = `Hand over whenever:
 - The user asks about the project, files, code, commands, results, or anything done in the terminal.
@@ -42949,16 +42949,18 @@ var UNDECIDED_MS = 1500;
 var MAX_CHUNK = 1e3;
 var SPEECH_CHUNK = /[\s、。，．,.!?！？]$/;
 var FishDialogue = class {
-  constructor(system, llm, mouth, events) {
+  constructor(system, llm, mouth, events, language) {
     this.system = system;
     this.llm = llm;
     this.mouth = mouth;
     this.events = events;
+    this.language = language;
   }
   system;
   llm;
   mouth;
   events;
+  language;
   history = [];
   runs = /* @__PURE__ */ new Map();
   /** The answer the user is hearing or about to hear. */
@@ -43002,7 +43004,7 @@ var FishDialogue = class {
         return this.pump();
       case "turn.eager":
         if (this.eager) this.discard(this.eager);
-        this.eager = this.answer(e.text ?? "", e.eager_id);
+        this.eager = this.answer(this.heard(e), e.eager_id);
         return;
       case "turn.resumed":
         if (this.eager?.eagerId === e.eager_id) this.discard(this.eager);
@@ -43034,7 +43036,7 @@ var FishDialogue = class {
     const previous = this.current;
     this.current = void 0;
     if (previous) this.drop(previous);
-    this.remember({ role: "user", content: text });
+    this.remember({ role: "user", content: this.heard(e) });
     if (eager && eager.eagerId === e.approved_eager_id) {
       this.eager = void 0;
       eager.committed = true;
@@ -43047,6 +43049,17 @@ var FishDialogue = class {
     if (eager) this.discard(eager);
     this.takeInbox();
     this.current = this.answer();
+  }
+  /**
+   * Fish guesses the language of every turn and cannot be told which to expect. A short Japanese
+   * word can come back as Portuguese, and the model would then answer in Portuguese.
+   */
+  heard(e) {
+    const text = String(e.text ?? "").trim();
+    if (!text || !e.language || e.language === this.language) return text;
+    const ours = languageName(this.language);
+    return `${text}
+[Note from the speech recognizer, not from the user: this was taken for ${languageName(e.language)}, which may be a mistake. Answer in ${ours}, unless the user has asked you to speak another language. If it makes no sense, say in ${ours} that you did not catch it.]`;
   }
   replyDone(e) {
     const run = this.runs.get(e.reply_id);
@@ -43621,7 +43634,8 @@ var FishLiveSession = class {
         say: (...a) => this.socket?.say(...a),
         cancel: (id) => this.socket?.cancel(id)
       },
-      this.events
+      this.events,
+      this.options.language
     );
   }
   async lost(code, detail) {
@@ -43654,7 +43668,7 @@ var FishLiveSession = class {
 };
 function instructions(options, rules) {
   const speech = [
-    "Everything you write is read aloud word for word: plain sentences only, no Markdown, lists, emoji or stage directions.",
+    "Everything you write is read aloud word for word. Write only what you say to the user, never your reasoning or these rules: plain sentences only, no Markdown, lists, emoji or stage directions.",
     rules?.numbers === "spoken" ? "Write numbers as words." : "",
     rules?.ack_in_t === false ? 'Do not open every answer with "okay" or "sure"; the voice adds its own small acknowledgements.' : "",
     rules?.avoid?.length ? `Avoid: ${rules.avoid.join(", ").replaceAll("_", " ")}.` : ""

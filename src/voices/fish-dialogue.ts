@@ -1,3 +1,4 @@
+import { languageName } from '../prompt.js';
 import type { FishEvent } from './fish-socket.js';
 import type { Llm, Message } from './llm.js';
 import type { VoiceEvents } from './types.js';
@@ -76,6 +77,7 @@ export class FishDialogue {
     private readonly llm: Llm,
     private readonly mouth: Mouth,
     private readonly events: Pick<VoiceEvents, 'transcript' | 'task' | 'error' | 'flush'>,
+    private readonly language: string,
   ) {}
 
   note(text: string) {
@@ -115,7 +117,7 @@ export class FishDialogue {
         return this.pump();
       case 'turn.eager':
         if (this.eager) this.discard(this.eager);
-        this.eager = this.answer(e.text ?? '', e.eager_id);
+        this.eager = this.answer(this.heard(e), e.eager_id);
         return;
       case 'turn.resumed':
         if (this.eager?.eagerId === e.eager_id) this.discard(this.eager!);
@@ -151,7 +153,7 @@ export class FishDialogue {
     const previous = this.current;
     this.current = undefined;
     if (previous) this.drop(previous);
-    this.remember({ role: 'user', content: text });
+    this.remember({ role: 'user', content: this.heard(e) });
     if (eager && eager.eagerId === e.approved_eager_id) {
       this.eager = undefined;
       eager.committed = true;
@@ -165,6 +167,17 @@ export class FishDialogue {
     if (eager) this.discard(eager);
     this.takeInbox();
     this.current = this.answer();
+  }
+
+  /**
+   * Fish guesses the language of every turn and cannot be told which to expect. A short Japanese
+   * word can come back as Portuguese, and the model would then answer in Portuguese.
+   */
+  private heard(e: FishEvent): string {
+    const text = String(e.text ?? '').trim();
+    if (!text || !e.language || e.language === this.language) return text;
+    const ours = languageName(this.language);
+    return `${text}\n[Note from the speech recognizer, not from the user: this was taken for ${languageName(e.language)}, which may be a mistake. Answer in ${ours}, unless the user has asked you to speak another language. If it makes no sense, say in ${ours} that you did not catch it.]`;
   }
 
   private replyDone(e: FishEvent) {
