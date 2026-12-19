@@ -35,7 +35,7 @@ You need Claude Code, Node.js 20 or later, and the API key or keys listed above 
 
 Claude Code asks for the keys. You can leave the fields empty and set `OPENAI_API_KEY` in your shell. For Fish Audio, also set `FISH_API_KEY`. If no key is set, Claude looks for one in a `.env` file of your project, asks whether to use it, and carries on without a restart.
 
-Then, in any session:
+In Claude Code, press **Call** above the prompt in the terminal or the desktop app’s Code tab. If you don’t see the controls, use the existing command:
 
 ```
 /t2a:talk
@@ -56,6 +56,17 @@ You do not have to remember the command. Asking in your own words works too: "le
 | Change voice, language, speaker or pace | The selectors at the top of the page. Pace can be changed during a call. |
 | Give an exact name, path or link | Type it in the box at the bottom of the page |
 | Get a new version | Update the plugin in `/plugin`, then restart Claude Code |
+
+### Controls above the Claude Code prompt
+
+| Button | What it does | Keyboard alternative |
+|---|---|---|
+| **Call** | Opens the page. Press **Start talking** in the browser to connect your microphone. | `/t2a:talk` |
+| **Mute / Unmute** | Changes the browser mic. The label updates when the page confirms the change. | `/t2a-mute` |
+| **Steer** | Interrupts the main turn to take a waiting request. Appears while Claude is working and a request is queued. | `/t2a-steer` |
+| **Hang up** | Ends voice mode and releases the listener. The browser’s own Hang up button only pauses the call. | `/t2a-hangup` |
+
+**Steer can stop a running tool.** It does not undo edits or stop independent background tasks. To let the current step finish, just speak and wait. The count shows requests waiting for Claude, not partial speech. The controls require Claude Code function hooks. They were tested with Claude Code 2.1.353’s terminal and desktop test surfaces.
 
 ## Voices
 
@@ -122,8 +133,8 @@ Environment variables, all optional.
 
 ## Safety
 
-- What you say is handled like what you type. Claude Code's permission prompts still apply, and appear in the terminal.
-- Speech recognition makes mistakes. The skill tells Claude to ask before anything hard to undo, but that is an instruction, not a guarantee. Be careful with sessions that skip permission prompts.
+- When Claude Code asks for permission during a call, the page and voice alert you. Review and answer in Claude Code. The notification sends no command, arguments or path and returns no permission decision.
+- The skill instructs Claude to get confirmation directly in Claude Code before destructive or external actions. Speech and browser text cannot answer the permission dialog. The skill itself is guidance, so keep Claude Code’s permission checks enabled.
 - The page is served on `127.0.0.1` only. Its socket needs a random token from the URL and refuses other websites.
 - API keys stay in the local process. Audio and transcripts go to the voice provider you choose, and answers you hear pass through it as well.
 
@@ -144,6 +155,7 @@ The process is an ordinary MCP server, so other agents can call the same tools. 
 ```
 npm install
 npm run check              # lint, types, tests, build
+npm run test:controls      # Claude Code UI tests (requires the Claude CLI)
 npm run format             # fix formatting and lint findings
 claude --plugin-dir .      # try your copy
 ```

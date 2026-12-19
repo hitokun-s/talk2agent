@@ -1,4 +1,5 @@
 {
+  "modules": ["./register.tsx"],
   "description": "Passes on what the user says while Claude is working, and keeps Claude listening between tasks.",
   "hooks": {
     "PostToolBatch": [
@@ -8,7 +9,10 @@
             "type": "mcp_tool",
             "server": "plugin:t2a:voice",
             "tool": "talk_hook",
-            "input": { "event": "PostToolBatch", "agent_id": "${agent_id}" },
+            "input": {
+              "event": "PostToolBatch",
+              "agent_id": "${agent_id}"
+            },
             "timeout": 5
           }
         ]
@@ -21,8 +25,26 @@
             "type": "mcp_tool",
             "server": "plugin:t2a:voice",
             "tool": "talk_hook",
-            "input": { "event": "Stop", "agent_id": "${agent_id}" },
+            "input": {
+              "event": "Stop",
+              "agent_id": "${agent_id}"
+            },
             "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:t2a:voice",
+            "tool": "talk_hook",
+            "input": {
+              "event": "PermissionRequest"
+            },
+            "timeout": 2
           }
         ]
       }

@@ -64,6 +64,7 @@ const mcp = mcpServer(
       return why.includes(null) ? null : voices.map((v, i) => `${v.label} ${why[i]}`).join('; ');
     },
     envFile: () => envFile,
+    consoleState: (mute, version) => server?.consoleState(mute, version),
     stop() {
       hub.stop();
       hub.release();

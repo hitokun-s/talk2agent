@@ -42,6 +42,36 @@ describe('Hub', () => {
     vi.useRealTimers();
   });
 
+  it('keeps a Steer request for the next listener through the interrupted turn', async () => {
+    hub.type('stop that');
+    const { revision } = hub.backlog;
+    expect(hub.steer(revision - 1)).toBe(false);
+    expect(hub.steer(revision)).toBe(true);
+    expect(hub.steer(revision)).toBe(false);
+    expect(hub.drain()).toEqual([]);
+    expect(await hub.next(never())).toMatchObject({ request: 'stop that' });
+    expect(hub.backlog.queued).toBe(0);
+    hub.type('another');
+    expect(hub.steer(hub.backlog.revision)).toBe(true);
+    vi.advanceTimersByTime(5001);
+    expect(hub.drain()).toHaveLength(1);
+  });
+
+  it('announces permission prompts only during a call, without taking a task', async () => {
+    const f = fakeVoice();
+    hub.permissionNotice();
+    expect(log).toEqual([]);
+    await hub.start(f.voice, { language: 'ja' });
+    hub.type('pending');
+    const before = hub.backlog;
+    hub.permissionNotice();
+    expect(f.said.at(-1)).toContain('cannot grant permission');
+    expect(log.at(-1)).toEqual({ type: 'permission' });
+    expect(hub.backlog).toEqual(before);
+    hub.drain();
+    expect(hub.backlog.revision).not.toBe(before.revision);
+  });
+
   it('hands a waiting agent the task with what was said', async () => {
     const f = fakeVoice();
     await hub.start(f.voice, { language: 'en' });
