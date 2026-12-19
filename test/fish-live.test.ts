@@ -3,6 +3,7 @@ import { decode, encode } from '@msgpack/msgpack';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 import { loadConfig } from '../src/config.js';
+import { FishDialogue } from '../src/voices/fish-dialogue.js';
 import { fishLive } from '../src/voices/fish-live.js';
 import type { Llm, ToolCall, Turn } from '../src/voices/llm.js';
 import { FISH_SPEAKERS } from '../src/voices/speakers.js';
@@ -139,6 +140,16 @@ describe('Fish Audio Live', () => {
     expect(fish.replies.at(-1)!.text).toBe('わかりました。');
   });
 
+  it('sends an agent answer to Fish verbatim after the user stops, without a second LLM turn', async () => {
+    fish.send({ type: 'turn.speech_started', turn_id: 't1' });
+    await wait(30);
+    session.speakAnswer!('テストは全件成功です。');
+    expect(fish.replies).toHaveLength(0);
+    fish.send({ type: 'turn.dropped', turn_id: 't1', reason: 'echo' });
+    await vi.waitFor(() => expect(fish.replies[0]).toMatchObject({ text: 'テストは全件成功です。', last: true }));
+    expect(llm).not.toHaveBeenCalled();
+  });
+
   it('reports a result when nobody is talking, not over the user', async () => {
     script(say('全部通りました。'));
     fish.send({ type: 'turn.speech_started', turn_id: 't1' });
@@ -256,4 +267,34 @@ describe('Fish Audio Live', () => {
     expect(events.error.mock.calls[0]![0]).toMatch(/spend limit/);
     expect(events.closed).toHaveBeenCalledTimes(1);
   });
+});
+
+it('releases a spoken answer if Fish never finishes the short acknowledgement', async () => {
+  vi.useFakeTimers();
+  try {
+    const say = vi.fn(),
+      cancel = vi.fn(),
+      transcript = vi.fn();
+    const d = new FishDialogue(
+      'test',
+      async (t) => {
+        t.onText('調べます。');
+        return [ask('test')];
+      },
+      { say, cancel },
+      { task: vi.fn(), error: vi.fn(), flush: vi.fn(), transcript },
+      'ja',
+    );
+    d.receive({ type: 'turn.committed', text: '教えて' });
+    await vi.advanceTimersByTimeAsync(0);
+    d.speakAnswer('全件通りました。');
+    expect(cancel).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(say.mock.calls.filter((c) => c[1] === '全件通りました。')).toHaveLength(1);
+    expect(transcript).not.toHaveBeenCalledWith('assistant', '全件通りました。');
+    d.stop();
+  } finally {
+    vi.useRealTimers();
+  }
 });

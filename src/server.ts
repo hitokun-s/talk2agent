@@ -61,6 +61,17 @@ export class TalkServer {
     };
   }
 
+  private micVersion?: string;
+  private muted = false;
+
+  // The browser owns the microphone. Only advertise a change once the page confirms it.
+  consoleState(mute?: boolean, version?: string) {
+    if (this.client && this.micVersion && version === this.micVersion && mute !== undefined) {
+      this.send({ type: 'set_mute', muted: mute, version });
+    }
+    return { page: this.pageOpen, muted: this.muted, version: this.micVersion };
+  }
+
   get pageOpen() {
     return !!this.client;
   }
@@ -106,6 +117,8 @@ export class TalkServer {
     // One page at a time: two microphones would talk over each other.
     const old = this.client;
     this.client = ws;
+    this.micVersion = undefined;
+    this.muted = false;
     log('page.open', { replaced: !!old });
     if (old) {
       this.hub.stop('replaced');
@@ -154,6 +167,11 @@ export class TalkServer {
     if (m.type === 'log') {
       // What the page sees of the microphone and the connection. Short, and no speech.
       log(`page.${String(m.event).slice(0, 40)}`, { data: JSON.stringify(m.data ?? null).slice(0, 400) });
+      return;
+    }
+    if (m.type === 'mic_state' && typeof m.muted === 'boolean' && typeof m.version === 'string') {
+      this.muted = m.muted;
+      this.micVersion = m.version.slice(0, 64);
       return;
     }
     if (m.type === 'stop') {

@@ -9,6 +9,7 @@ const TEXT = {
     m: 'male',
     start: 'Start talking',
     stop: 'Hang up',
+    permission: 'Review the permission request in Claude Code. Voice cannot approve it.',
     mute: 'Mute mic',
     unmute: 'Unmute mic',
     muted: 'Mic muted',
@@ -44,6 +45,7 @@ const TEXT = {
     m: '男性',
     start: '話し始める',
     stop: '通話を終える',
+    permission: 'Claude Code の画面で権限を確認してください。声では許可できません。',
     mute: 'ミュート',
     unmute: 'ミュート解除',
     muted: 'ミュート中',
@@ -215,6 +217,7 @@ ws.onmessage = ({ data }) => {
   if (data instanceof ArrayBuffer) return call?.play?.(data);
   const m = JSON.parse(data);
   if (m.type === 'hello') {
+    reportMic();
     voices = m.voices;
     agent = m.agent;
     $('voice').replaceChildren(); // "hello" comes again when keys are set up while the page is open
@@ -232,7 +235,10 @@ ws.onmessage = ({ data }) => {
       $('hint')?.remove();
       add('error', [t.noVoice, ...voices.map((v) => `${v.label}: ${v.unavailable}`)].join('\n'));
     }
-  } else if (m.type === 'answer') call?.answer?.(m.sdp);
+  } else if (m.type === 'set_mute') {
+    if (m.version === micVersion && typeof m.muted === 'boolean') setMuted(m.muted);
+  } else if (m.type === 'permission') add('note', t.permission);
+  else if (m.type === 'answer') call?.answer?.(m.sdp);
   else if (m.type === 'ready') {
     if (call) call.live = true;
   } else if (m.type === 'agent') agent = m.state;
@@ -241,6 +247,8 @@ ws.onmessage = ({ data }) => {
   else if (m.type === 'task') task(m);
   else if (m.type === 'note') add('note', m.text);
   else if (m.type === 'result') {
+    // A completed task does not mean the voice provider played the answer.
+    if (m.text) add('answer', `Claude Code · ${m.text}`);
     if (m.details) add('details', m.details);
   } else if (m.type === 'flush') call?.flush?.();
   else if (m.type === 'error') add('error', m.message);
@@ -421,11 +429,18 @@ function meter(mine, audio, source) {
   mine.close.push(() => clearInterval(timer));
 }
 
-$('mute').onclick = () => {
-  muted = !muted;
+let micVersion;
+function reportMic() {
+  micVersion = crypto.randomUUID();
+  send({ type: 'mic_state', muted, version: micVersion });
+}
+function setMuted(value) {
+  muted = value;
   for (const track of call?.tracks ?? []) track.enabled = !muted;
+  reportMic();
   render();
-};
+}
+$('mute').onclick = () => setMuted(!muted);
 $('go').onclick = () => {
   if (!call) return void start();
   send({ type: 'stop' });

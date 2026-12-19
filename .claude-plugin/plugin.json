@@ -1,6 +1,7 @@
 {
   "name": "t2a",
-  "version": "0.1.8",
+  "types": "./types/index.d.ts",
+  "version": "0.2.0",
   "description": "Talk to the Claude Code session you already have open, by voice. GPT-Live or Fish Audio Live holds the conversation; Claude Code does the work.",
   "author": { "name": "hitokun-s", "url": "https://github.com/hitokun-s" },
   "repository": "https://github.com/hitokun-s/talk2agent",
@@ -18,6 +19,17 @@
       "title": "Fish Audio API key",
       "description": "Only for Fish Audio Live. Leave empty to use FISH_API_KEY from your environment.",
       "sensitive": true
+    }
+  },
+  "mcpServers": {
+    "voice": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/server.mjs"],
+      "env": {
+        "T2A_OPENAI_API_KEY": "${user_config.openai_api_key}",
+        "T2A_FISH_API_KEY": "${user_config.fish_api_key}"
+      },
+      "timeout": 28800000
     }
   }
 }

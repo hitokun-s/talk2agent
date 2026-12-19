@@ -80,6 +80,10 @@ class FishLiveSession implements VoiceSession {
     this.dialogue?.note(text);
   }
 
+  speakAnswer(text: string) {
+    this.dialogue?.speakAnswer(text);
+  }
+
   speak(text: string) {
     this.dialogue?.speak(text);
   }

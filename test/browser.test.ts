@@ -10,7 +10,7 @@ afterEach(() => {
 function page() {
   vi.useFakeTimers();
   const elements: Record<string, any> = {};
-  const element = () => ({ append() {}, replaceChildren() {}, setAttribute() {}, remove() {} });
+  const element = () => ({ append: vi.fn(), replaceChildren() {}, setAttribute() {}, remove() {} });
   const track = { enabled: true, getSettings: () => ({}), stop: vi.fn() };
   const getUserMedia = vi.fn(async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }));
   const send = vi.fn();
@@ -24,6 +24,7 @@ function page() {
       querySelectorAll: () => [],
     },
     location: {},
+    crypto,
     navigator: { language: 'en', mediaDevices: { getUserMedia } },
     Option: class {},
     WebSocket: class {
@@ -59,6 +60,15 @@ function page() {
   return { elements, track, getUserMedia, send, receive, frame, socket };
 }
 
+it('shows the exact agent result even without speech, and keeps details separate', () => {
+  const { receive, elements } = page();
+  receive({ type: 'result', text: '完了しました。', details: 'README.md' });
+  expect(elements.log.append.mock.calls.map(([el]: [{ textContent: string }]) => el.textContent)).toEqual([
+    'Claude Code · 完了しました。',
+    'README.md',
+  ]);
+});
+
 it('mutes during permission, silences queued frames and keeps typing available', async () => {
   const { elements, track, send, receive, frame } = page();
   elements.go.onclick();
@@ -77,6 +87,27 @@ it('mutes during permission, silences queued frames and keeps typing available',
   send.mockClear();
   frame();
   expect(send).not.toHaveBeenCalled();
+});
+
+it('acknowledges console mic changes and rejects stale unmute after a local click', async () => {
+  const { elements, receive, send, track } = page();
+  elements.go.onclick();
+  await vi.advanceTimersByTimeAsync(0);
+  const latest = () =>
+    send.mock.calls
+      .map(([v]) => JSON.parse(v))
+      .filter((v) => v.type === 'mic_state')
+      .at(-1);
+  receive({ type: 'set_mute', muted: true, version: latest().version });
+  expect(track.enabled).toBe(false);
+  const old = latest();
+  expect(old.muted).toBe(true);
+  elements.mute.onclick();
+  elements.mute.onclick();
+  receive({ type: 'set_mute', muted: false, version: old.version });
+  expect(track.enabled).toBe(false);
+  receive({ type: 'set_mute', muted: false, version: latest().version });
+  expect(track.enabled).toBe(true);
 });
 
 it('keeps the mic muted when the provider triggers a redial', async () => {

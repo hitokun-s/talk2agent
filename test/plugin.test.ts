@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 /** Runs the bundled file the way Claude Code does. */
@@ -54,6 +54,7 @@ describe('the built plugin', () => {
       'talk_progress',
       'talk_reply',
       'talk_stop',
+      'talk_console',
       'talk_hook',
     ]);
   });
@@ -79,6 +80,24 @@ describe('the built plugin', () => {
     const written = readFileSync(log, 'utf8');
     expect(written).toContain('"event":"page.open"');
     expect(written).not.toContain(url.searchParams.get('t')!);
+  });
+
+  it('limits console state to the app and waits for the active browser to confirm mute', async () => {
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'talk_console');
+    expect(tool?._meta?.ui).toEqual({ visibility: ['app'] });
+    const [ws] = await open(`/ws${url.search}`);
+    try {
+      ws.send(JSON.stringify({ type: 'mic_state', muted: false, version: 'first' }));
+      await vi.waitFor(async () => expect(await call('talk_console')).toMatchObject({ version: 'first' }));
+      const message = new Promise((resolve) => ws.once('message', (m: Buffer) => resolve(JSON.parse(String(m)))));
+      expect(await call('talk_console', { muted: true, version: 'first' })).toMatchObject({ muted: false });
+      expect(await message).toEqual({ type: 'set_mute', muted: true, version: 'first' });
+      ws.send(JSON.stringify({ type: 'mic_state', muted: true, version: 'second' }));
+      await vi.waitFor(async () => expect(await call('talk_console')).toMatchObject({ muted: true }));
+      expect(await call('talk_hook', { event: 'PermissionRequest' })).toEqual({});
+    } finally {
+      ws.close();
+    }
   });
 
   it('carries a request from the page to the agent', async () => {

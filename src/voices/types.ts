@@ -63,6 +63,8 @@ export interface VoiceSession {
   instruct?(text: string): void;
   /** Something the voice should tell the user, in its own words. */
   speak(text: string, taskId?: string): void;
+  /** Already written for speech by the agent. Never use this for system instructions. */
+  speakAnswer?(text: string): void;
   close(): void;
 }
 

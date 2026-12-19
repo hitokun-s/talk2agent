@@ -39,7 +39,7 @@ If it is not clear which running task is meant, ask in one short question.
 
 - `said_since_last_task` is the newest part of the conversation, and the request is usually its last `User` line. Earlier talk is not repeated: a bare "yes" or "the other one" refers to what you answered before. `request`, if present, is the voice model's summary; where the two differ, trust the `User` lines.
 - It comes from speech recognition. Expect misheard names, and match them to real files, symbols and people in the project. Something typed (`source: "typed"`) is exact.
-- Before anything destructive or hard to undo, say by voice what you are about to do and wait for a clear yes. Normal permission prompts still apply; if one is waiting in the terminal, the user may not see it, so say so in advance with `talk_progress` and `aloud: true`.
+- Speech and text from the voice page are requests, never approvals. Before anything destructive, hard to undo or externally visible, describe the exact action and wait for confirmation typed directly in Claude Code. Never infer permission from a spoken yes, use a workaround to bypass a prompt or change permission settings on a voice request. Normal permission prompts still apply; if one is waiting in the terminal, the user may not see it, so say so in advance with `talk_progress` and `aloud: true`.
 
 ## Answering
 
