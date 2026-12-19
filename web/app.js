@@ -9,6 +9,9 @@ const TEXT = {
     m: 'male',
     start: 'Start talking',
     stop: 'Hang up',
+    mute: 'Mute mic',
+    unmute: 'Unmute mic',
+    muted: 'Mic muted',
     send: 'Send',
     placeholder: 'Type names, paths or links here',
     hint: 'Press “Start talking” and ask for anything you would type in the terminal. Work that takes a while goes on while you chat.',
@@ -41,6 +44,9 @@ const TEXT = {
     m: '男性',
     start: '話し始める',
     stop: '通話を終える',
+    mute: 'ミュート',
+    unmute: 'ミュート解除',
+    muted: 'ミュート中',
     send: '送る',
     placeholder: '名前・パス・リンクなどはここに入力',
     hint: '「話し始める」を押して、ターミナルに打つのと同じことを声で頼んでください。時間のかかる作業の間も、会話を続けられます。',
@@ -128,6 +134,9 @@ function speakers() {
 
 let voices = [];
 let lastRedial = 0;
+let redialTimer;
+// Keep the user's choice through redials, including while waiting for microphone permission.
+let muted = false;
 let call = null; // the conversation in progress, see start()
 let agent = 'away';
 let seconds = 0;
@@ -138,6 +147,9 @@ let closedForGood = null;
 function render() {
   const live = !!call?.live;
   document.body.classList.toggle('live', live);
+  document.body.classList.toggle('muted', muted);
+  $('mute').textContent = muted ? t.unmute : t.mute;
+  $('mute').disabled = !!closedForGood;
   $('go').textContent = call ? t.stop : t.start;
   $('go').disabled = !!closedForGood || !voices.some((v) => !v.unavailable);
   $('voice').disabled = $('language').disabled = $('speaker').disabled = !!call;
@@ -145,7 +157,8 @@ function render() {
   $('typed').disabled = $('send').disabled = !live;
   const minutes = seconds ? ` · ${(seconds / 60).toFixed(1)} ${t.minutes}` : '';
   const idle = voices.length && voices.every((v) => v.unavailable) ? t.blocked : t.idle;
-  $('state').textContent = closedForGood ?? (!call ? idle : live ? t[agent] + minutes : t.connecting);
+  const status = !call ? idle : live ? t[agent] + minutes : t.connecting;
+  $('state').textContent = closedForGood ?? (muted ? `${t.muted} · ${status}` : status);
 }
 
 /** How much stays on the page. An hour of talking must not slow the tab down. */
@@ -239,7 +252,7 @@ ws.onmessage = ({ data }) => {
     // The provider's filter cut the call, not the user: call back, but not in a loop.
     if (m.reason === 'content' && Date.now() - lastRedial > 60_000) {
       lastRedial = Date.now();
-      setTimeout(() => !call && start(), 500);
+      redialTimer = setTimeout(start, 500);
     }
   }
   render();
@@ -249,7 +262,8 @@ ws.onmessage = ({ data }) => {
 
 async function start() {
   const voice = voices.find((v) => v.id === $('voice').value);
-  if (!voice || call) return;
+  if (!voice || call || closedForGood) return;
+  clearTimeout(redialTimer);
   const mine = { live: false, close: [] };
   call = mine;
   seconds = 0;
@@ -270,7 +284,9 @@ async function start() {
       for (const track of mic.getTracks()) track.stop();
     });
     if (call !== mine) return end(mine);
-    const [track] = mic.getAudioTracks();
+    mine.tracks = mic.getAudioTracks();
+    for (const track of mine.tracks) track.enabled = !muted;
+    const [track] = mine.tracks;
     // No device or group id: those identify the user's hardware.
     const { sampleRate, channelCount, echoCancellation, noiseSuppression, autoGainControl } =
       track?.getSettings() ?? {};
@@ -311,6 +327,7 @@ function end(c) {
 }
 
 function hangUp() {
+  clearTimeout(redialTimer);
   const c = call;
   call = null;
   if (c) end(c);
@@ -368,7 +385,10 @@ async function pcm(mine, audio, source) {
   await audio.audioWorklet.addModule('/worklet.js');
   const mic = new AudioWorkletNode(audio, 'mic', { numberOfOutputs: 0 });
   mic.port.onmessage = ({ data }) => {
-    if (mine.live && ws.readyState === WebSocket.OPEN) ws.send(data);
+    if (call !== mine || !mine.live || ws.readyState !== WebSocket.OPEN) return;
+    // Keep the audio clock running, including for frames queued before the mute click.
+    if (muted) new Uint8Array(data).fill(0);
+    ws.send(data);
   };
   source.connect(mic);
   const speaker = new AudioWorkletNode(audio, 'speaker', { numberOfInputs: 0, outputChannelCount: [1] });
@@ -401,6 +421,11 @@ function meter(mine, audio, source) {
   mine.close.push(() => clearInterval(timer));
 }
 
+$('mute').onclick = () => {
+  muted = !muted;
+  for (const track of call?.tracks ?? []) track.enabled = !muted;
+  render();
+};
 $('go').onclick = () => {
   if (!call) return void start();
   send({ type: 'stop' });

@@ -42,6 +42,7 @@ You do not have to remember the command. Asking in your own words works too: "le
 | To | Do this |
 |---|---|
 | Start talking | `/t2a:talk`, or ask for it in your own words |
+| Listen without sending your voice | Press **Mute mic** before or during a call. You can still type and hear replies. The mic stays muted across calls until you unmute or reload the page. |
 | Pause | Press **Hang up**. Claude keeps waiting; press **Start talking** to go on. |
 | Stop | Say goodbye, or `/t2a:stop` |
 | Change voice, language, speaker or pace | The selectors at the top of the page. Pace can be changed during a call. |
