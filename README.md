@@ -73,6 +73,9 @@ Environment variables, all optional.
 | `T2A_PORT` | `8890` | The next free port is used if it is taken |
 | `T2A_IDLE_MINUTES` | `10` | |
 | `T2A_OPEN_BROWSER` | `1` | `0` only prints the URL |
+| `T2A_LOG` | on | Diagnostic log; `0` for none, or a path |
+
+**When a call does not work**, look at `~/.local/state/talk2agent/talk.log`. It records the steps of each call, connection states and error messages, and never what was said or any key. `T2A_LOG=0` turns it off; `T2A_LOG=/some/path` moves it.
 
 **Over SSH**, forward the port and open the printed URL on your own computer: `ssh -L 8890:localhost:8890 host`. Browsers allow the microphone on `localhost` without HTTPS.
 

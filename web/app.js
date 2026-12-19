@@ -240,6 +240,23 @@ async function start() {
       for (const track of mic.getTracks()) track.stop();
     });
     if (call !== mine) return end(mine);
+    const [track] = mic.getAudioTracks();
+    // No device or group id: those identify the user's hardware.
+    const { sampleRate, channelCount, echoCancellation, noiseSuppression, autoGainControl } =
+      track?.getSettings() ?? {};
+    send({
+      type: 'log',
+      event: 'mic_open',
+      data: {
+        muted: track?.muted,
+        state: track?.readyState,
+        sampleRate,
+        channelCount,
+        echoCancellation,
+        noiseSuppression,
+        autoGainControl,
+      },
+    });
     const source = audio.createMediaStreamSource(mic);
     meter(mine, audio, source);
     const sdp = voice.transport === 'webrtc' ? await webrtc(mine, mic) : await pcm(mine, audio, source);
@@ -267,23 +284,44 @@ function hangUp() {
 async function webrtc(mine, mic) {
   const pc = new RTCPeerConnection();
   mine.close.push(() => pc.close());
+  const note = (event, data) => send({ type: 'log', event, data });
+  pc.oniceconnectionstatechange = () => note('ice', pc.iceConnectionState);
   for (const track of mic.getAudioTracks()) pc.addTrack(track, mic);
   pc.ontrack = (e) => {
     $('out').srcObject = new MediaStream([e.track]);
+    note('track', { kind: e.track.kind, muted: e.track.muted });
+    e.track.onunmute = () => note('track_unmuted');
+    // Sound that the browser refuses to play looks exactly like a voice that says nothing.
+    $('out')
+      .play()
+      .then(() => note('playing'))
+      .catch((err) => note('play_refused', err.message));
   };
   mine.close.push(() => {
     $('out').srcObject = null;
   });
   pc.createDataChannel('oai-events'); // Required by the provider. Events reach us through the server.
   pc.onconnectionstatechange = () => {
+    note('connection', pc.connectionState);
     if (pc.connectionState === 'failed' && call === mine) send({ type: 'stop' });
   };
-  mine.answer = (sdp) => pc.setRemoteDescription({ type: 'answer', sdp }).catch((e) => add('error', e.message));
+  mine.answer = (sdp) =>
+    pc
+      .setRemoteDescription({ type: 'answer', sdp })
+      .then(() => note('answer_set'))
+      .catch((e) => {
+        note('answer_refused', e.message);
+        add('error', e.message);
+      });
   await pc.setLocalDescription(await pc.createOffer());
   await new Promise((resolve) => {
     if (pc.iceGatheringState === 'complete') return resolve();
     setTimeout(resolve, 2000);
     pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();
+  });
+  note('offer', {
+    ice: pc.iceGatheringState,
+    candidates: (pc.localDescription.sdp.match(/a=candidate/g) ?? []).length,
   });
   return pc.localDescription.sdp;
 }
@@ -308,10 +346,18 @@ function meter(mine, audio, source) {
   analyser.fftSize = 512;
   source.connect(analyser);
   const samples = new Float32Array(analyser.fftSize);
+  let peak = 0;
+  let ticks = 0;
   const timer = setInterval(() => {
     analyser.getFloatTimeDomainData(samples);
     const loud = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
     $('level').style.setProperty('--loud', (1 + Math.min(loud * 8, 1)).toFixed(2));
+    // How loud the microphone was, every five seconds: silence here means the fault is local.
+    peak = Math.max(peak, loud);
+    if (++ticks % 62 === 0) {
+      send({ type: 'log', event: 'mic', data: { peak: Number(peak.toFixed(4)), context: audio.state } });
+      peak = 0;
+    }
   }, 80);
   mine.close.push(() => clearInterval(timer));
 }

@@ -1,3 +1,4 @@
+import { log } from './log.js';
 import type { ConnectOptions, Line, Voice, VoiceEvents, VoiceSession } from './voices/types.js';
 
 export interface Task {
@@ -95,18 +96,33 @@ export class Hub {
       this.onEvent({ type: 'agent', state: this.state });
       for (const text of this.undelivered.splice(0)) this.session.speak(text);
     };
+    let said = { user: 0, assistant: 0 };
     const events: VoiceEvents = {
       ready: live(() => {
+        log('voice.ready');
         isReady = true;
         onReady();
       }),
-      transcript: live((role, delta) => this.heard(role, delta)),
-      task: live((id, request) => this.add(id, 'voice', request)),
+      transcript: live((role, delta) => {
+        // Only that something was heard or said, and how much; never the words.
+        if (!said[role]) log('voice.first_words', { role });
+        said[role] += delta.length;
+        this.heard(role, delta);
+      }),
+      task: live((id, request) => {
+        log('voice.task', { id });
+        this.add(id, 'voice', request);
+      }),
       usage: live((seconds) => this.onEvent({ type: 'usage', seconds })),
-      error: live((message) => this.onEvent({ type: 'error', message })),
+      error: live((message) => {
+        log('voice.error', { message });
+        this.onEvent({ type: 'error', message });
+      }),
       flush: live(() => this.onEvent({ type: 'flush' })),
       audio: live((pcm) => this.onAudio(pcm)),
       closed: live((reason) => {
+        log('voice.closed', { reason, heard_chars: said.user, said_chars: said.assistant });
+        said = { user: 0, assistant: 0 };
         this.session = undefined;
         this.epoch++;
         this.onEvent({ type: 'ended', reason });

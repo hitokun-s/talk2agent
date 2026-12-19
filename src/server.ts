@@ -6,6 +6,7 @@ import app from '../web/app.js';
 import page from '../web/index.html';
 import worklet from '../web/worklet.js';
 import type { Hub } from './hub.js';
+import { log } from './log.js';
 import type { Voice } from './voices/types.js';
 
 const ASSETS: Record<string, [string, string]> = {
@@ -104,6 +105,7 @@ export class TalkServer {
     // One page at a time: two microphones would talk over each other.
     const old = this.client;
     this.client = ws;
+    log('page.open', { replaced: !!old });
     if (old) {
       this.hub.stop('replaced');
       old.close(4001, 'opened elsewhere');
@@ -116,6 +118,7 @@ export class TalkServer {
     ws.on('error', () => {});
     ws.on('close', () => {
       if (this.client !== ws) return;
+      log('page.closed');
       this.client = undefined;
       // Closing the tab hangs up. Otherwise the provider would keep charging.
       this.hub.stop();
@@ -146,13 +149,27 @@ export class TalkServer {
     } catch {
       return;
     }
-    if (m.type === 'stop') return this.hub.stop();
+    if (m.type === 'log') {
+      // What the page sees of the microphone and the connection. Short, and no speech.
+      log(`page.${String(m.event).slice(0, 40)}`, { data: JSON.stringify(m.data ?? null).slice(0, 400) });
+      return;
+    }
+    if (m.type === 'stop') {
+      log('page.stop');
+      return this.hub.stop();
+    }
     if (m.type === 'typed') {
       const text = String(m.text ?? '').trim();
       if (text) this.hub.type(text);
       return;
     }
     if (m.type !== 'start') return;
+    log('call.start', {
+      voice: m.voice,
+      language: m.language,
+      speaker: m.speaker,
+      offer: typeof m.sdp === 'string' ? m.sdp.length : 0,
+    });
     try {
       const voice = this.voices().find((v) => v.id === m.voice);
       if (!voice) throw new Error('Unknown voice');
@@ -163,8 +180,10 @@ export class TalkServer {
         speaker: typeof m.speaker === 'string' ? m.speaker : undefined,
         sdp: typeof m.sdp === 'string' ? m.sdp : undefined,
       });
+      log('call.connected', { answer: answer?.length ?? 0 });
       if (answer) this.send({ type: 'answer', sdp: answer });
     } catch (e) {
+      log('call.failed', { message: (e as Error).message });
       this.send({ type: 'error', message: (e as Error).message });
       this.send({ type: 'ended', reason: 'failed' });
     }

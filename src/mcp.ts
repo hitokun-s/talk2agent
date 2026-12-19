@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { KEY_NAMES } from './config.js';
 import { hookOutput } from './hook.js';
 import type { Hub, Task } from './hub.js';
+import { logPath } from './log.js';
 
 /** What the tools need from the rest of the program. */
 export interface Talk {
@@ -78,6 +79,7 @@ export function mcpServer(talk: Talk, version: string): McpServer {
         url,
         opened,
         ...(talk.envFile() ? { keys_from: talk.envFile() } : {}),
+        ...(logPath() ? { log: logPath() } : {}),
         next: opened
           ? 'Tell the user the page is open and to press Start. Then call talk_next.'
           : 'Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port). Then call talk_next.',

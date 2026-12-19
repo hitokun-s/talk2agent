@@ -1,4 +1,5 @@
 import type { Config } from '../config.js';
+import { log } from '../log.js';
 import { earlier, greeting, handoffRules, persona } from '../prompt.js';
 import { FishDialogue } from './fish-dialogue.js';
 import { type FishEvent, FishSocket, type FishSocketOptions } from './fish-socket.js';
@@ -99,6 +100,7 @@ class FishLiveSession implements VoiceSession {
         open: this.deps.open,
         onEvent: (e) => {
           if (e.type === 'session.started') {
+            log('fish.started');
             live = true;
             this.failures = 0;
             this.since = Date.now();
@@ -107,10 +109,12 @@ class FishLiveSession implements VoiceSession {
             resolve();
           } else if (e.type === 'audio') this.events.audio(e.data);
           else if (e.type === 'error') {
+            log('fish.error', { message: e.message, recoverable: e.recoverable });
             if (e.recoverable === false || !live) this.events.error(`Fish Audio: ${e.message}`);
           } else this.dialogue?.receive(e);
         },
         onClose: (code, detail) => {
+          log('fish.closed', { code, detail, live });
           clearTimeout(timer);
           this.seconds = this.used();
           this.since = undefined;

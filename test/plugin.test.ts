@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -11,6 +11,8 @@ import WebSocket from 'ws';
 describe('the built plugin', () => {
   let client: Client;
   let url: URL;
+  const logDir = mkdtempSync(join(tmpdir(), 't2a-log-'));
+  const log = join(logDir, 'talk.log');
   const call = async (name: string, args = {}) => {
     const r = (await client.callTool({ name, arguments: args })) as { content: { text: string }[] };
     return JSON.parse(r.content[0]!.text);
@@ -29,11 +31,20 @@ describe('the built plugin', () => {
       new StdioClientTransport({
         command: 'node',
         args: ['dist/server.mjs'],
-        env: { PATH: process.env.PATH!, T2A_OPEN_BROWSER: '0', T2A_PORT: '18890', OPENAI_API_KEY: 'test' },
+        env: {
+          PATH: process.env.PATH!,
+          T2A_OPEN_BROWSER: '0',
+          T2A_PORT: '18890',
+          OPENAI_API_KEY: 'test',
+          T2A_LOG: log,
+        },
       }),
     );
   });
-  afterAll(() => client.close());
+  afterAll(async () => {
+    await client.close();
+    rmSync(logDir, { recursive: true, force: true });
+  });
 
   it('offers the tools the skill names', async () => {
     const { tools } = await client.listTools();
@@ -63,6 +74,11 @@ describe('the built plugin', () => {
       { id: 'fish-live', unavailable: 'needs a Fish Audio API key' },
     ]);
     ws.close();
+    // The log says how far a call got, and never repeats what the page's token was.
+    expect(started.log).toBe(log);
+    const written = readFileSync(log, 'utf8');
+    expect(written).toContain('"event":"page.open"');
+    expect(written).not.toContain(url.searchParams.get('t')!);
   });
 
   it('carries a request from the page to the agent', async () => {
@@ -96,7 +112,13 @@ describe('the built plugin', () => {
       new StdioClientTransport({
         command: 'node',
         args: ['dist/server.mjs'],
-        env: { PATH: process.env.PATH!, T2A_OPEN_BROWSER: '0', T2A_PORT: '18990', T2A_ENV_FILE: join(dir, 'missing') },
+        env: {
+          PATH: process.env.PATH!,
+          T2A_OPEN_BROWSER: '0',
+          T2A_PORT: '18990',
+          T2A_ENV_FILE: join(dir, 'missing'),
+          T2A_LOG: '0',
+        },
       }),
     );
     const start = async (args = {}) => {

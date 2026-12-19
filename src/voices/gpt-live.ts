@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import type { Config } from '../config.js';
+import { log } from '../log.js';
 import { earlier, greeting, handoffRules, persona } from '../prompt.js';
 import { reason, splitForSpeech } from '../text.js';
 import { GPT_LIVE_SPEAKERS, pickSpeaker } from './speakers.js';
@@ -74,6 +75,7 @@ async function connect(
     }),
     signal: AbortSignal.timeout(30_000),
   });
+  log('gpt-live.create', { status: res.status, model: config.gptLiveModel, voice, greeting: !options.history.length });
   if (!res.ok) throw new Error(`OpenAI refused the session (HTTP ${res.status}): ${await reason(res)}`);
   const created = (await res.json()) as { session: { id: string }; transport: { sdp: string } };
   return new GptLiveSession(config.openaiKey!, deps, created.session.id, created.transport.sdp, events);
@@ -135,14 +137,17 @@ class GptLiveSession implements VoiceSession {
     });
     this.ws = ws;
     ws.on('open', () => {
+      log('gpt-live.attached', { attempt: this.attempts });
       for (const data of this.unsent.splice(0)) ws.send(data);
       this.ready();
     });
     ws.on('message', (raw) => this.receive(String(raw)));
     ws.on('error', (e) => {
+      log('gpt-live.socket_error', { message: e.message, attempt: this.attempts });
       if (this.attempts >= ATTACH_TRIES) this.events.error(`Lost the link to GPT-Live: ${e.message}`);
     });
-    ws.on('close', () => {
+    ws.on('close', (code) => {
+      log('gpt-live.socket_closed', { code, over: this.over });
       if (this.over) return;
       if (this.attempts >= ATTACH_TRIES) return this.finish('connection lost');
       setTimeout(() => !this.over && this.attach(), 300 * this.attempts).unref();
@@ -163,6 +168,7 @@ class GptLiveSession implements VoiceSession {
       this.seen.add(e.event_id);
     }
     this.attempts = 0;
+    this.count(e);
     switch (e.type) {
       case 'session.input_transcript.delta':
         return this.events.transcript('user', e.delta ?? '');
@@ -203,9 +209,19 @@ class GptLiveSession implements VoiceSession {
     this.events.task(id);
   }
 
+  /** Which events came, and how often: enough to see how far a call got. */
+  private readonly events_seen: Record<string, number> = {};
+  private count(e: { type?: string; error?: { message?: string; code?: string } }) {
+    const type = String(e.type);
+    if (!this.events_seen[type])
+      log('gpt-live.event', { type, ...(e.error ? { error: e.error.message, code: e.error.code } : {}) });
+    this.events_seen[type] = (this.events_seen[type] ?? 0) + 1;
+  }
+
   private finish(why: string) {
     if (this.over) return;
     this.over = true;
+    log('gpt-live.finished', { why, events: this.events_seen });
     clearTimeout(this.timer);
     this.ws?.close();
     this.events.closed(why);
