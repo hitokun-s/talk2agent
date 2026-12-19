@@ -11,6 +11,29 @@
 - **声は今のところ 2 つ**です。OpenAI の GPT-Live と、Fish Audio の Live 3。ファイルを 1 つ書けば足せます。
 - **音声入力が使えない環境でも動きます。** WSL、SSH、コンテナなど。マイクが要るのはブラウザだけです。
 
+![通話中のページ（表示はブラウザの言語に合わせて切り替わります）](docs/screenshot.png)
+
+## しくみ
+
+音声モデルと Claude Code は、直接にはつながりません。間に入るのは手元で動く 1 つのプロセスです。プラグインと一緒に Claude Code が起こす MCP サーバーで、ページも配ります。片側では音声の提供元の手順で話し、もう片側では MCP の道具になります。
+
+### GPT-Live の場合
+
+![GPT-Live での構成](docs/architecture-gpt-live.png)
+
+GPT-Live には、このための機能 **client delegation** があります。セッションを `delegation: { type: "client" }` で作ると、モデルは話すことだけを受け持ち、考える仕事はセッションにつないでいる側に渡します。
+
+1. **話す。** 音声はブラウザから OpenAI へ WebRTC で直接届きます。手元のプロセスは接続の取り次ぎだけをするので、API キーはブラウザに渡りません。
+2. **GPT-Live が会話し、中身のある頼みは委ねる。** 手元のプロセスは、同じセッションに sideband の WebSocket（`/v1/live/sessions/{id}/attach`）でつないでいます。委譲は `session.delegation.created` として届き、待ち行列に入ります。
+3. **Claude Code が作業する。** 道具 `talk_next` はこれを待っていて、頼みごとを持って戻ります。Claude はいつものセッションで、いつもの道具と権限で作業し、`talk_reply` で答えます。
+4. **GPT-Live が答えを言う。** 手元のプロセスが、その文を `session.commentary.append` で WebSocket に送り返します。コードやパスやリンクは、声ではなく画面に出ます。
+
+### Fish Audio Live の場合
+
+![Fish Audio Live での構成](docs/architecture-fish-live.png)
+
+Fish Audio Live は、聞く・間合いを取る・話すを受け持ちますが、言葉を書くのは別のモデルです。小さなテキストの LLM（OpenAI 互換のチャットモデル）がそれを書き、唯一の道具 `ask_agent` が委譲にあたります。こちらは音声が手元のプロセスを通ります。その先は GPT-Live と同じです。
+
 ## 入れ方
 
 Claude Code、Node.js 20 以上、どちらかの声の API キーが必要です。

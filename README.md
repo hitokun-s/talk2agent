@@ -11,6 +11,8 @@ You speak in a browser tab. A full-duplex voice model holds the conversation, wi
 - **Two voices so far**: OpenAI GPT-Live and Fish Audio Live 3. Adding one means writing one file.
 - **Works where dictation does not**: WSL, SSH, containers. Only the browser needs a microphone.
 
+![The talk2agent page during a call](docs/screenshot.png)
+
 ## Install
 
 You need Claude Code, Node.js 20 or later, and an API key for at least one voice.
@@ -42,14 +44,26 @@ You pay the providers directly; see [OpenAI](https://developers.openai.com/api/d
 
 ## How it works
 
-```
- browser tab                 talk2agent (one local process)            Claude Code
-┌────────────┐  audio,     ┌──────────────┐   ┌─────────────┐  MCP   ┌──────────────┐
-│ microphone │  captions   │ voice        │   │ hub         │ tools  │ your session │
-│ speaker    │ ◄─────────► │ gpt-live     │ ─►│ tasks, live │ ─────► │ talk skill   │
-└────────────┘             │ fish-live    │ ◄─│ transcript  │ ◄───── │ forks        │
-                           └──────────────┘   └─────────────┘ hooks  └──────────────┘
-```
+A speech-to-speech model and Claude Code never talk to each other directly. One local process sits between them: an MCP server that Claude Code starts with the plugin, which also serves the page. On one side it speaks the voice provider's protocol, on the other it is a set of MCP tools.
+
+### With GPT-Live
+
+![talk2agent with OpenAI GPT-Live](docs/architecture-gpt-live.png)
+
+GPT-Live has a feature made for this: **client delegation**. The session is created with `delegation: { type: "client" }`, so the model does the talking but hands the thinking to whoever is attached to the session.
+
+1. **You speak.** Audio goes straight from the browser to OpenAI over WebRTC. The local process only passes the handshake on, so the API key never reaches the browser.
+2. **GPT-Live chats, and delegates anything real.** The local process is attached to the same session over a sideband WebSocket (`/v1/live/sessions/{id}/attach`). A hand-over arrives there as `session.delegation.created` and goes into a queue.
+3. **Claude Code does the work.** Its `talk_next` tool call has been waiting for exactly this, and returns with the request. Claude works in your session, with your tools and permissions, and answers with `talk_reply`.
+4. **GPT-Live says the answer.** The local process sends the text back on the WebSocket as `session.commentary.append`. Code, paths and links go to the page instead.
+
+### With Fish Audio Live
+
+![talk2agent with Fish Audio Live](docs/architecture-fish-live.png)
+
+Fish Audio Live hears, takes turns and speaks, but something else has to write the words. A small text LLM does that (any OpenAI-compatible chat model; see [Settings](#settings)), and its only tool, `ask_agent`, is the hand-over. Here the audio passes through the local process. From the hub onwards, everything is the same.
+
+### On the Claude Code side
 
 - `talk_next` waits until you ask for something. Claude Code moves long tool calls to the background, so the terminal stays usable, and wakes Claude when a request arrives.
 - Longer work runs in a background fork, so that Claude is free to hear you.
