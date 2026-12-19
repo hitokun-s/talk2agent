@@ -24,6 +24,7 @@ function page() {
       querySelectorAll: () => [],
     },
     location: {},
+    crypto,
     navigator: { language: 'en', mediaDevices: { getUserMedia } },
     Option: class {},
     WebSocket: class {
@@ -77,6 +78,27 @@ it('mutes during permission, silences queued frames and keeps typing available',
   send.mockClear();
   frame();
   expect(send).not.toHaveBeenCalled();
+});
+
+it('acknowledges console mic changes and rejects stale unmute after a local click', async () => {
+  const { elements, receive, send, track } = page();
+  elements.go.onclick();
+  await vi.advanceTimersByTimeAsync(0);
+  const latest = () =>
+    send.mock.calls
+      .map(([v]) => JSON.parse(v))
+      .filter((v) => v.type === 'mic_state')
+      .at(-1);
+  receive({ type: 'set_mute', muted: true, version: latest().version });
+  expect(track.enabled).toBe(false);
+  const old = latest();
+  expect(old.muted).toBe(true);
+  elements.mute.onclick();
+  elements.mute.onclick();
+  receive({ type: 'set_mute', muted: false, version: old.version });
+  expect(track.enabled).toBe(false);
+  receive({ type: 'set_mute', muted: false, version: latest().version });
+  expect(track.enabled).toBe(true);
 });
 
 it('keeps the mic muted when the provider triggers a redial', async () => {

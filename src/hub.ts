@@ -22,6 +22,7 @@ export type AgentState = 'away' | 'listening' | 'working';
 
 export type HubEvent =
   | { type: 'ready' }
+  | { type: 'permission' }
   | { type: 'transcript'; role: Line['role']; delta: string; line: number }
   | { type: 'task'; id: string; text: string; state: 'sent' | 'taken' | 'done' }
   | { type: 'note'; text: string }
@@ -67,6 +68,8 @@ export class Hub {
   private waiter?: (outcome: Task | NoTask) => void;
   private readonly undelivered: string[] = [];
   private typed = 0;
+  private serial = 0;
+
   private awayTimer?: NodeJS.Timeout;
   private state: AgentState = 'away';
   private lastActivity = Date.now();
@@ -75,6 +78,29 @@ export class Hub {
   constructor(private readonly idleMs: number) {
     this.idleTimer = setInterval(() => this.checkIdle(), 10_000);
     this.idleTimer.unref();
+  }
+
+  // Only a counter crosses the console boundary. Speech stays in the usual task flow.
+  get backlog() {
+    return { queued: this.queue.length, revision: this.serial };
+  }
+
+  permissionNotice() {
+    if (!this.session) return;
+    this.onEvent({ type: 'permission' });
+    this.session.speak(
+      'Tell the user in their language that Claude Code needs permission. They must review the prompt in Claude Code. A spoken answer cannot grant permission.',
+    );
+  }
+
+  // Keep a Stop/PostToolBatch hook in the interrupted turn from consuming the
+  // request meant for its replacement. A failed or disconnected UI cannot lock it up.
+  private steerUntil = 0;
+
+  steer(revision: number) {
+    if (!this.queue.length || this.serial !== revision || this.steerUntil > Date.now()) return false;
+    this.steerUntil = Date.now() + 5000;
+    return true;
   }
 
   get connected() {
@@ -237,6 +263,7 @@ export class Hub {
     };
     this.handedOver = this.lines.length;
     this.timing.set(id, { asked: Date.now() });
+    this.serial++;
     this.queue.push(task);
     this.report(task, 'sent');
     if (this.waiter) this.waiter(this.take()!);
@@ -272,6 +299,7 @@ export class Hub {
 
   /** Requests that came in while the agent was busy. Taking them makes them the agent's. */
   drain(): Task[] {
+    if (Date.now() < this.steerUntil) return [];
     const tasks: Task[] = [];
     for (let t = this.take(); t; t = this.take()) tasks.push(t);
     return tasks;
@@ -329,12 +357,15 @@ export class Hub {
 
   /** Ends the agent's wait for good: there is nothing left to listen to. */
   release() {
+    this.steerUntil = 0;
     this.waiter?.('stopped');
   }
 
   private take(): Task | null {
     const task = this.queue.shift();
     if (!task) return null;
+    this.steerUntil = 0;
+    this.serial++;
     this.open.set(task.id, task);
     const timing = this.timing.get(task.id);
     if (timing) timing.taken = Date.now();

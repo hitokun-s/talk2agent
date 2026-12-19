@@ -1,6 +1,6 @@
 {
   "name": "talk2agent",
-  "version": "0.1.8",
+  "version": "0.2.0",
   "description": "A speech-to-speech model + Claude Code. Talk, out loud, to the session you already have open.",
   "type": "module",
   "license": "MIT",
@@ -10,8 +10,9 @@
   "files": [
     "dist",
     "skills",
-    ".claude-plugin",
-    ".mcp.json"
+    "hooks",
+    "types",
+    ".claude-plugin"
   ],
   "engines": {
     "node": ">=20"
@@ -22,6 +23,7 @@
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:controls": "node scripts/test-controls.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "keywords": [
