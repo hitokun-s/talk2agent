@@ -176,6 +176,14 @@ describe('Hub', () => {
     expect(f.state.history).toEqual([]);
   });
 
+  it('tells the voice about a new pace without reconnecting', async () => {
+    const f = fakeVoice();
+    await hub.start(f.voice, { language: 'en', pace: 'fast' });
+    hub.setPace('faster');
+    expect(f.notes.at(-1)).toMatch(/fastest clear/);
+    expect(f.state.closed).toBe(0);
+  });
+
   it('ignores events from a conversation that is over', async () => {
     const f = fakeVoice();
     await hub.start(f.voice, { language: 'en' });

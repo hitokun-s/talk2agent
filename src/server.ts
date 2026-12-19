@@ -7,6 +7,7 @@ import page from '../web/index.html';
 import worklet from '../web/worklet.js';
 import type { Hub } from './hub.js';
 import { log } from './log.js';
+import { toPace } from './prompt.js';
 import type { Voice } from './voices/types.js';
 
 const ASSETS: Record<string, [string, string]> = {
@@ -137,6 +138,7 @@ export class TalkServer {
         label: v.label,
         transport: v.transport,
         speakers: v.speakers,
+        pace: !!v.pace,
         unavailable: v.unavailable(),
       })),
     });
@@ -163,11 +165,17 @@ export class TalkServer {
       if (text) this.hub.type(text);
       return;
     }
+    if (m.type === 'pace') {
+      log('call.pace', { pace: toPace(m.pace) });
+      this.hub.setPace(toPace(m.pace));
+      return;
+    }
     if (m.type !== 'start') return;
     log('call.start', {
       voice: m.voice,
       language: m.language,
       speaker: m.speaker,
+      pace: toPace(m.pace),
       offer: typeof m.sdp === 'string' ? m.sdp.length : 0,
     });
     try {
@@ -178,6 +186,7 @@ export class TalkServer {
       const answer = await this.hub.start(voice, {
         language: /^[a-z]{2,3}$/.test(String(m.language)) ? String(m.language) : 'en',
         speaker: typeof m.speaker === 'string' ? m.speaker : undefined,
+        pace: toPace(m.pace),
         sdp: typeof m.sdp === 'string' ? m.sdp : undefined,
       });
       log('call.connected', { answer: answer?.length ?? 0 });

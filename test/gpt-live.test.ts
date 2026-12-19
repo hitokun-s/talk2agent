@@ -24,7 +24,11 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-async function connect(language = 'en', history: { role: 'user' | 'assistant'; text: string }[] = []) {
+async function connect(
+  language = 'en',
+  history: { role: 'user' | 'assistant'; text: string }[] = [],
+  pace?: 'slow' | 'normal' | 'fast' | 'faster',
+) {
   const sockets: FakeSocket[] = [];
   const bodies: any[] = [];
   const headers: any[] = [];
@@ -53,7 +57,7 @@ async function connect(language = 'en', history: { role: 'user' | 'assistant'; t
     audio: vi.fn(),
     flush: vi.fn(),
   } satisfies VoiceEvents;
-  const session = await voice.connect({ language, history, sdp: 'OFFER' }, events);
+  const session = await voice.connect({ language, history, pace, sdp: 'OFFER' }, events);
   return { session, events, sockets, bodies, headers };
 }
 
@@ -88,6 +92,20 @@ describe('GPT-Live', () => {
     const back = await connect('ja', [{ role: 'user', text: 'テストを流して' }]);
     expect(back.bodies[0].session.input).toBeUndefined();
     expect(back.bodies[0].session.instructions).toContain('without greeting them again');
+  });
+
+  it('sets the speaking pace in the prompt, and changes it mid-call by an added instruction', async () => {
+    const normal = await connect('ja');
+    expect(normal.bodies[0].session.instructions).not.toContain('Speaking pace');
+    const fast = await connect('ja', [], 'fast');
+    expect(fast.bodies[0].session.instructions).toMatch(/Speaking pace: Speak efficiently and quickly/);
+    fast.sockets[0]!.open();
+    fast.session.instruct!('From now on: slower.');
+    expect(fast.sockets[0]!.sent.at(-1)).toMatchObject({
+      type: 'session.instructions.append',
+      delegation_id: null,
+      content: 'From now on: slower.',
+    });
   });
 
   it('merges delegations that arrive together and answers through the last', async () => {

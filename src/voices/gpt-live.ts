@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import type { Config } from '../config.js';
 import { log } from '../log.js';
-import { earlier, greeting, handoffRules, persona } from '../prompt.js';
+import { earlier, greeting, handoffRules, paceRule, persona } from '../prompt.js';
 import { reason, splitForSpeech } from '../text.js';
 import { GPT_LIVE_SPEAKERS, pickSpeaker } from './speakers.js';
 import type { ConnectOptions, Voice, VoiceEvents, VoiceSession } from './types.js';
@@ -36,6 +36,7 @@ export function gptLive(config: Config, deps: GptLiveDeps = realDeps): Voice {
     id: 'gpt-live',
     label: 'GPT-Live',
     transport: 'webrtc',
+    pace: true,
     speakers: GPT_LIVE_SPEAKERS,
     unavailable: () => (config.openaiKey ? null : 'needs an OpenAI API key'),
     connect: (options, events) => connect(config, deps, options, events),
@@ -106,6 +107,11 @@ class GptLiveSession implements VoiceSession {
 
   note(text: string, taskId?: string) {
     this.append('session.thinking.append', text, taskId);
+  }
+
+  /** Adds to the system instructions; OpenAI's way to change how the voice behaves and speaks mid-call. */
+  instruct(text: string) {
+    this.append('session.instructions.append', text);
   }
 
   speak(text: string, taskId?: string) {
@@ -232,7 +238,7 @@ class GptLiveSession implements VoiceSession {
   }
 }
 
-function instructions({ language, history }: ConnectOptions): string {
+function instructions({ language, history, pace }: ConnectOptions): string {
   return `${persona(language)}
 
 Backchannel policy: Use moderate backchannels. Acknowledge naturally without competing with the main response.
@@ -245,5 +251,5 @@ Backend tools:
 
 ${handoffRules('Delegate to the backend')}
 
-While the backend works, acknowledge in a few words and then stay quiet, or keep chatting if the user does.${earlier(history)}`;
+While the backend works, acknowledge in a few words and then stay quiet, or keep chatting if the user does.${paceRule(pace)}${earlier(history)}`;
 }

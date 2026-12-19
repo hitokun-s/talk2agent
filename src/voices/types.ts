@@ -44,6 +44,8 @@ export interface ConnectOptions {
   language: string;
   /** One of `Voice.speakers` for that language. */
   speaker?: string;
+  /** How fast to talk. Only voices with `pace: true` can follow it. */
+  pace?: import('../prompt.js').Pace;
   /** What was said before, when the user hangs up and comes back. */
   history: Line[];
   /** `webrtc` transport only: the browser's SDP offer. */
@@ -57,6 +59,8 @@ export interface VoiceSession {
   audioIn?(pcm: Uint8Array): void;
   /** Something the voice should know but not say. */
   note(text: string, taskId?: string): void;
+  /** A standing instruction for the rest of the call, where the voice can take one. */
+  instruct?(text: string): void;
   /** Something the voice should tell the user, in its own words. */
   speak(text: string, taskId?: string): void;
   close(): void;
@@ -69,6 +73,8 @@ export interface Voice {
   transport: 'webrtc' | 'pcm';
   /** Who can speak, by language. The first is the default. */
   speakers: Record<string, Speaker[]>;
+  /** Whether the voice can talk faster or slower when told to. */
+  pace?: boolean;
   /** Why this voice cannot be used right now, or null. */
   unavailable(): string | null;
   connect(options: ConnectOptions, events: VoiceEvents): Promise<VoiceSession>;

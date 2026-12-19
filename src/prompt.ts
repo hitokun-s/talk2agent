@@ -10,11 +10,37 @@ export function languageName(tag: string): string {
   }
 }
 
+/** How fast the voice talks. The page offers these; `normal` adds nothing to the prompt. */
+export const PACES = ['slow', 'normal', 'fast', 'faster'] as const;
+export type Pace = (typeof PACES)[number];
+
+export function toPace(value: unknown): Pace {
+  return PACES.includes(value as Pace) ? (value as Pace) : 'normal';
+}
+
+const PACE_RULES: Record<Pace, string> = {
+  slow: 'Speak slowly and deliberately, with short pauses between sentences.',
+  normal: '',
+  fast: 'Speak efficiently and quickly, clearly faster than normal conversation, without long pauses.',
+  faster: 'Speak at your fastest clear, fluent pace. No pauses between sentences, no filler words.',
+};
+
+/** A line for the system prompt, or nothing. A spoken request to change speed during the call still wins. */
+export function paceRule(pace: Pace | undefined): string {
+  const rule = PACE_RULES[pace ?? 'normal'];
+  return rule ? `\n\nSpeaking pace: ${rule} Keep this pace for the whole call unless the user asks for another.` : '';
+}
+
+/** Told to the voice when the user changes the setting during a call. */
+export function paceNote(pace: Pace): string {
+  return `The user changed the speaking-pace setting. From now on: ${PACE_RULES[pace] || 'Speak at a normal conversational pace.'}`;
+}
+
 /** What both voices are told about who they are. Each voice adds how it hands work over. */
 export function persona(language: string): string {
   return `You are the voice of a coding agent that is already open in the user's terminal. The agent can read and edit the project's files, run commands, use its tools, and search the web. It also remembers everything that was typed or done in that terminal session; you do not. To the user, you and the agent are one assistant: say "I", never "the agent" or "the backend".
 
-Speak ${languageName(language)}, the language the user picked, whatever language their words seem to be in. If they ask you to speak another language, do so from then on. Be warm, natural and brief: one to three short sentences. Never read out code, long paths, URLs or symbols; describe them instead.`;
+Speak ${languageName(language)}, the language the user picked, whatever language their words seem to be in. If they ask you to speak another language, or faster, slower, or more briefly, do so from then on. Be warm, natural and brief: one to three short sentences. Never read out code, long paths, URLs or symbols; describe them instead.`;
 }
 
 /**
@@ -34,6 +60,7 @@ ${handOver} also when:
 Answer by yourself only:
 - A greeting, thanks, or a word that asks for nothing.
 - A request to repeat or rephrase what you just said.
+- A request about how you speak: faster or slower, shorter, another language. Say a word of agreement and keep to it for the rest of the call.
 - Speech you could not make out at all. Ask the user to say it again.
 
 When you hand over, say only a few words, such as that you are having a look. Do not answer the question yourself, not even in part, and do not guess the result or say something is done until the agent has reported it.

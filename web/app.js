@@ -3,6 +3,8 @@ const TEXT = {
     voice: 'Voice',
     language: 'Language',
     speaker: 'Speaker',
+    pace: 'Pace',
+    paces: { slow: 'Slow', normal: 'Normal', fast: 'Fast', faster: 'Very fast' },
     f: 'female',
     m: 'male',
     start: 'Start talking',
@@ -32,6 +34,8 @@ const TEXT = {
     voice: '声',
     language: '言語',
     speaker: '話し手',
+    pace: '話す速さ',
+    paces: { slow: 'ゆっくり', normal: 'ふつう', fast: '速め', faster: 'とても速い' },
     f: '女性',
     m: '男性',
     start: '話し始める',
@@ -99,8 +103,17 @@ $('language').onchange = () => {
 $('voice').onchange = () => {
   save('voice', $('voice').value);
   speakers();
+  render(); // only some voices can change pace
 };
 $('speaker').onchange = () => save(speakerKey(), $('speaker').value);
+
+for (const [id, name] of Object.entries(t.paces)) $('pace').append(new Option(name, id));
+$('pace').value = t.paces[saved('pace')] ? saved('pace') : 'normal';
+// The pace can be changed while talking: the voice is told, the call goes on.
+$('pace').onchange = () => {
+  save('pace', $('pace').value);
+  if (call?.live) send({ type: 'pace', pace: $('pace').value });
+};
 
 /** Remembered per voice and language, because nobody speaks them all. */
 const speakerKey = () => `speaker:${$('voice').value}:${$('language').value}`;
@@ -125,6 +138,7 @@ function render() {
   $('go').textContent = call ? t.stop : t.start;
   $('go').disabled = !!closedForGood || !voices.some((v) => !v.unavailable);
   $('voice').disabled = $('language').disabled = $('speaker').disabled = !!call;
+  $('pace').disabled = !voices.find((v) => v.id === $('voice').value)?.pace;
   $('typed').disabled = $('send').disabled = !live;
   const minutes = seconds ? ` · ${(seconds / 60).toFixed(1)} ${t.minutes}` : '';
   const idle = voices.length && voices.every((v) => v.unavailable) ? t.blocked : t.idle;
@@ -268,7 +282,14 @@ async function start() {
     meter(mine, audio, source);
     const sdp = voice.transport === 'webrtc' ? await webrtc(mine, mic) : await pcm(mine, audio, source);
     if (call !== mine) return end(mine);
-    send({ type: 'start', voice: voice.id, language: $('language').value, speaker: $('speaker').value, sdp });
+    send({
+      type: 'start',
+      voice: voice.id,
+      language: $('language').value,
+      speaker: $('speaker').value,
+      pace: $('pace').value,
+      sdp,
+    });
   } catch (e) {
     add('error', e.message);
     if (call === mine) hangUp();

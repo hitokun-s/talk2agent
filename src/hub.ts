@@ -1,4 +1,5 @@
 import { log } from './log.js';
+import { type Pace, paceNote } from './prompt.js';
 import type { ConnectOptions, Line, Voice, VoiceEvents, VoiceSession } from './voices/types.js';
 
 export interface Task {
@@ -61,6 +62,8 @@ export class Hub {
   private handedOver = 0;
   private readonly queue: Task[] = [];
   private readonly open = new Map<string, Task>();
+  /** When each task arrived and was picked up, to log how long the user waited. */
+  private readonly timing = new Map<string, { asked: number; taken?: number }>();
   private waiter?: (outcome: Task | NoTask) => void;
   private readonly undelivered: string[] = [];
   private typed = 0;
@@ -85,6 +88,14 @@ export class Hub {
 
   get agent(): AgentState {
     return this.state;
+  }
+
+  /** The user moved the pace setting during a call: tell the voice, without reconnecting. */
+  setPace(pace: Pace) {
+    const session = this.session;
+    if (!session) return;
+    if (session.instruct) session.instruct(paceNote(pace));
+    else session.note(paceNote(pace));
   }
 
   // ---- the user's side ----
@@ -210,6 +221,7 @@ export class Hub {
       conversation: copy(this.lines.slice(this.handedOver)),
     };
     this.handedOver = this.lines.length;
+    this.timing.set(id, { asked: Date.now() });
     this.queue.push(task);
     this.report(task, 'sent');
     if (this.waiter) this.waiter(this.take()!);
@@ -269,6 +281,19 @@ export class Hub {
     if (task) {
       this.open.delete(task.id);
       this.report(task, 'done');
+      const timing = this.timing.get(task.id);
+      this.timing.delete(task.id);
+      // How long the user waited, and how much of it was the agent's work. Never the words.
+      if (timing) {
+        const now = Date.now();
+        log('task.answered', {
+          id: task.id,
+          waited_ms: now - timing.asked,
+          queued_ms: (timing.taken ?? now) - timing.asked,
+          work_ms: now - (timing.taken ?? now),
+          chars: text.length,
+        });
+      }
     }
     this.onEvent({ type: 'result', text, ...(details ? { details } : {}) });
     this.updateAgent();
@@ -296,6 +321,8 @@ export class Hub {
     const task = this.queue.shift();
     if (!task) return null;
     this.open.set(task.id, task);
+    const timing = this.timing.get(task.id);
+    if (timing) timing.taken = Date.now();
     this.report(task, 'taken');
     this.updateAgent();
     return task;
