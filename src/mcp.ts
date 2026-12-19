@@ -47,7 +47,7 @@ export function mcpServer(talk: Talk, version: string): McpServer {
         return result({
           status: 'not configured',
           reason: blocked,
-          next: 'Tell the user why, and that they can enter the keys with /plugin configure talk2agent, or set OPENAI_API_KEY or FISH_API_KEY in the shell, and then restart Claude Code. Do not ask for a key in the chat. Do not call talk_next.',
+          next: 'Tell the user why, and that they can enter the keys with /plugin configure t2a, or set OPENAI_API_KEY or FISH_API_KEY in the shell, and then restart Claude Code. Do not ask for a key in the chat. Do not call talk_next.',
         });
       }
       const { url, opened } = await talk.open();
