@@ -20,5 +20,16 @@
       "description": "Only for Fish Audio Live. Leave empty to use FISH_API_KEY from your environment.",
       "sensitive": true
     }
+  },
+  "mcpServers": {
+    "voice": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/dist/server.mjs"],
+      "env": {
+        "T2A_OPENAI_API_KEY": "${user_config.openai_api_key}",
+        "T2A_FISH_API_KEY": "${user_config.fish_api_key}"
+      },
+      "timeout": 28800000
+    }
   }
 }

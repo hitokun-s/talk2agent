@@ -162,7 +162,9 @@ claude --plugin-dir .      # try your copy
 
 `dist/` is committed because plugins are installed straight from the repository. Run `npm run build` before you commit.
 
-After a change, the running session still has the old server. Hang up, run `npm run build`, then in Claude Code open `/mcp` and reconnect `plugin:t2a:voice`, and ask Claude to start talking again. `/reload-plugins` reloads the skill and the hook, but not the running server. Each call is logged to `~/.local/state/talk2agent/talk.log` (events and timings, never what was said).
+After a change, the running session still has the old server. Hang up, run `npm run build`, then in Claude Code open `/mcp` and reconnect `plugin:t2a:voice`, and ask Claude to start talking again. `/reload-plugins` reloads the skill and the hook, but not the running server. If `plugin:t2a:voice` is missing, exit Claude Code and run `claude --plugin-dir /path/to/talk2agent --continue` from the same directory, using the absolute path to your checkout.
+
+Each call is logged to `~/.local/state/talk2agent/talk.log` (events and timings, never what was said).
 
 ## License
 

@@ -12,8 +12,7 @@
     "skills",
     "hooks",
     "types",
-    ".claude-plugin",
-    ".mcp.json"
+    ".claude-plugin"
   ],
   "engines": {
     "node": ">=20"
