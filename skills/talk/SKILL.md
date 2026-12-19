@@ -2,7 +2,7 @@
 name: talk
 description: Talk with the user by voice in this session. Opens a page with a microphone, waits for spoken requests, does the work, and answers out loud. Use when the user wants to talk instead of type.
 argument-hint: "[stop]"
-allowed-tools: mcp__plugin_talk2agent_voice__talk_start, mcp__plugin_talk2agent_voice__talk_next, mcp__plugin_talk2agent_voice__talk_progress, mcp__plugin_talk2agent_voice__talk_reply, mcp__plugin_talk2agent_voice__talk_stop
+allowed-tools: mcp__plugin_t2a_voice__talk_start, mcp__plugin_t2a_voice__talk_next, mcp__plugin_t2a_voice__talk_progress, mcp__plugin_t2a_voice__talk_reply, mcp__plugin_t2a_voice__talk_stop
 ---
 
 # Talk

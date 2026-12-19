@@ -17,7 +17,7 @@ You need Claude Code, Node.js 20 or later, and an API key for at least one voice
 
 ```
 /plugin marketplace add hitokun-s/talk2agent
-/plugin install talk2agent@talk2agent
+/plugin install t2a@talk2agent
 ```
 
 Claude Code asks for the keys. You can leave them empty and set `OPENAI_API_KEY` or `FISH_API_KEY` in your shell instead.
@@ -25,7 +25,7 @@ Claude Code asks for the keys. You can leave them empty and set `OPENAI_API_KEY`
 Then, in any session:
 
 ```
-/talk2agent:talk
+/t2a:talk
 ```
 
 A page opens. Press **Start talking**. Headphones help if your speakers are loud.

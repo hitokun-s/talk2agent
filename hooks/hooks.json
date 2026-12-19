@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "mcp_tool",
-            "server": "plugin:talk2agent:voice",
+            "server": "plugin:t2a:voice",
             "tool": "talk_hook",
             "input": { "event": "PostToolBatch", "agent_id": "${agent_id}" },
             "timeout": 5
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "mcp_tool",
-            "server": "plugin:talk2agent:voice",
+            "server": "plugin:t2a:voice",
             "tool": "talk_hook",
             "input": { "event": "Stop", "agent_id": "${agent_id}" },
             "timeout": 5

@@ -17,7 +17,7 @@ Claude Code、Node.js 20 以上、どちらかの声の API キーが必要で�
 
 ```
 /plugin marketplace add hitokun-s/talk2agent
-/plugin install talk2agent@talk2agent
+/plugin install t2a@talk2agent
 ```
 
 キーを聞かれます。空欄のままにして、シェルの `OPENAI_API_KEY` や `FISH_API_KEY` を使うこともできます。
@@ -25,7 +25,7 @@ Claude Code、Node.js 20 以上、どちらかの声の API キーが必要で�
 あとは、どのセッションでも次のように打ちます。
 
 ```
-/talk2agent:talk
+/t2a:talk
 ```
 
 ページが開くので、「話し始める」を押してください。スピーカーの音が大きいときは、ヘッドホンが無難です。
