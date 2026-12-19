@@ -1,6 +1,6 @@
 {
   "name": "talk2agent",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Talk to the coding agent you already have open. Swap the voice, swap the agent.",
   "type": "module",
   "license": "MIT",

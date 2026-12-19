@@ -34143,7 +34143,7 @@ var StdioServerTransport = class {
 // package.json
 var package_default = {
   name: "talk2agent",
-  version: "0.1.6",
+  version: "0.1.7",
   description: "Talk to the coding agent you already have open. Swap the voice, swap the agent.",
   type: "module",
   license: "MIT",
@@ -43286,6 +43286,7 @@ var FishDialogue = class {
       this.current = eager;
       this.remember(eager.message);
       eager.approve(true);
+      this.show(eager);
       if (eager.replyDone) void this.resume();
       return;
     }
@@ -43310,7 +43311,9 @@ var FishDialogue = class {
     run.replyDone = true;
     const heard = String(e.heard_text ?? "").trim();
     run.unheard = e.status === "completed" ? "" : e.unheard_text || (heard ? "" : run.message.content ?? "");
-    if (heard) this.events.transcript("assistant", `${heard} `);
+    if (!run.shown) {
+      if (heard) this.events.transcript("assistant", `${heard} `);
+    } else this.events.transcript("assistant", e.status === "completed" ? " " : "\u2026 ");
     this.settle(run, heard);
     if (run !== this.current) return;
     if (e.status === "completed") {
@@ -43434,6 +43437,18 @@ var FishDialogue = class {
       ...first && !run.committed ? { for: run.eagerId } : {},
       ...last ? { last: true } : {}
     });
+    this.show(run);
+  }
+  /**
+   * Puts the words on the page when they go out, not when Fish has finished saying them. An answer
+   * to a turn that may not be over yet is held back: it may never be said.
+   */
+  show(run) {
+    if (!run.committed || run.replyDone) return;
+    const text = run.message.content ?? "";
+    if (text.length <= run.shown) return;
+    this.events.transcript("assistant", text.slice(run.shown));
+    run.shown = text.length;
   }
   /** Tells the user what the agent reported, as soon as nobody is talking. */
   pump() {
@@ -43465,6 +43480,7 @@ ${text}`
       generated: Promise.resolve(),
       generating: true,
       spoke: false,
+      shown: 0,
       replyDone: false,
       unheard: ""
     };

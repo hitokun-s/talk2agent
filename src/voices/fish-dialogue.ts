@@ -23,6 +23,8 @@ interface Run {
   generated: Promise<void>;
   generating: boolean;
   spoke: boolean;
+  /** How much of the answer the page has been shown. */
+  shown: number;
   /** Fish has finished with this reply; later text must go out under a new id. */
   replyDone: boolean;
   /** Text that was written but that the user did not get to hear. */
@@ -167,6 +169,7 @@ export class FishDialogue {
       this.current = eager;
       this.remember(eager.message);
       eager.approve(true);
+      this.show(eager);
       // Fish gives up on a held answer after a while; then it has to be said again.
       if (eager.replyDone) void this.resume();
       return;
@@ -193,7 +196,10 @@ export class FishDialogue {
     run.replyDone = true;
     const heard = String(e.heard_text ?? '').trim();
     run.unheard = e.status === 'completed' ? '' : e.unheard_text || (heard ? '' : (run.message.content ?? ''));
-    if (heard) this.events.transcript('assistant', `${heard} `);
+    // The page has the words as they were sent. Only add what it has not seen, or that they were cut.
+    if (!run.shown) {
+      if (heard) this.events.transcript('assistant', `${heard} `);
+    } else this.events.transcript('assistant', e.status === 'completed' ? ' ' : '… ');
     this.settle(run, heard);
     if (run !== this.current) return;
     if (e.status === 'completed') {
@@ -328,6 +334,19 @@ export class FishDialogue {
       ...(first && !run.committed ? { for: run.eagerId } : {}),
       ...(last ? { last: true } : {}),
     });
+    this.show(run);
+  }
+
+  /**
+   * Puts the words on the page when they go out, not when Fish has finished saying them. An answer
+   * to a turn that may not be over yet is held back: it may never be said.
+   */
+  private show(run: Run) {
+    if (!run.committed || run.replyDone) return;
+    const text = run.message.content ?? '';
+    if (text.length <= run.shown) return;
+    this.events.transcript('assistant', text.slice(run.shown));
+    run.shown = text.length;
   }
 
   /** Tells the user what the agent reported, as soon as nobody is talking. */
@@ -362,6 +381,7 @@ export class FishDialogue {
       generated: Promise.resolve(),
       generating: true,
       spoke: false,
+      shown: 0,
       replyDone: false,
       unheard: '',
     };
