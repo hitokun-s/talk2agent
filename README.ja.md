@@ -3,10 +3,10 @@
 **音声対話モデル（speech-to-speech）＋ Claude Code。** いま開いているセッションと、声で話します。
 
 > [!IMPORTANT]
-> **音声通話には API キーが必要です。** 音声 API の利用料は Claude Code とは別にかかります。
+> **公式サポート対象の構成では、OpenAI の API キーが必要です。** 音声 API の利用料は Claude Code とは別にかかります。
 >
-> - **GPT-Live** は OpenAI の API キー 1 つで使えます。
-> - **Fish Audio Live 3** は Fish Audio の API キーに加え、会話文を作るモデル用に OpenAI または他の Chat Completions 互換サービスの API キーが必要です。
+> - **GPT-Live** は OpenAI のキーだけで使えます。
+> - **Fish Audio Live 3** を使う場合は、Fish Audio のキーも用意してください。
 
 ```
 あなた  ⇄  リアルタイム音声モデル（GPT-Live、Fish Audio Live）  ⇄  talk2agent  ⇄  いまの Claude Code のセッション
@@ -45,7 +45,7 @@ GPT-Live には、このための機能 **client delegation** があります。
 
 ![Fish Audio Live での構成](docs/architecture-fish-live.png)
 
-Fish Audio Live は、聞く・間合いを取る・話すを受け持ちますが、言葉を書くのは別のモデルです。小さなテキストの LLM（OpenAI 互換のチャットモデル）がそれを書き、唯一の道具 `ask_agent` が委譲にあたります。こちらは音声が手元のプロセスを通ります。その先は GPT-Live と同じです。
+Fish Audio Live は、聞く・間合いを取る・話すを受け持ちますが、言葉を書くのは別のモデルです。既定では OpenAI のテキストモデルがそれを書き、唯一の道具 `ask_agent` が委譲にあたります。こちらは音声が手元のプロセスを通ります。その先は GPT-Live と同じです。
 
 ## 入れ方
 
@@ -56,7 +56,7 @@ Claude Code、Node.js 20 以上、使いたい声に応じた API キー（上�
 /plugin install t2a@talk2agent
 ```
 
-キーを聞かれます。空欄のままにして、シェルの `OPENAI_API_KEY` や `FISH_API_KEY` を使うこともできます。どこにも設定がなければ、話し始めるときに Claude がプロジェクトの `.env` からキーを探し、使ってよいかを確かめて、起動し直さずに続けます。
+キーを聞かれます。空欄のままにして、シェルで `OPENAI_API_KEY` を設定してもかまいません。Fish Audio を使う場合は `FISH_API_KEY` も設定します。どこにも設定がなければ、話し始めるときに Claude がプロジェクトの `.env` からキーを探し、使ってよいかを確かめて、起動し直さずに続けます。
 
 あとは、どのセッションでも次のように打ちます。
 
@@ -87,10 +87,14 @@ SSH で接続している場合は、Claude Code が表示する URL のポー�
 | | GPT-Live | Fish Audio Live 3 |
 |---|---|---|
 | モデル | `gpt-live-1.1` | `live-3` と、返事の文章を作る小さな LLM |
-| キー | OpenAI | Fish Audio と、OpenAI（または Chat Completions 互換のサーバー） |
+| キー | OpenAI | OpenAI ＋ Fish Audio |
 | 音の通り道 | ブラウザ ⇄ OpenAI（WebRTC） | ブラウザ ⇄ 手元の PC ⇄ Fish Audio |
 
 料金は各社に直接かかります。どちらも、黙っている間を含めて、つないでいる時間に課金されます。タブを閉じたときと、10 分間会話がないとき（作業中は 30 分）は、自動で通話を終えます。
+
+### 上級者向けの設定（公式サポート対象外）
+
+Fish Audio の会話文を作るモデルは、ストリーミングとツール呼び出しに対応した Chat Completions 互換サービスに変更できます。OpenAI のキーの代わりに、接続先の `T2A_LLM_BASE_URL`、`T2A_LLM_API_KEY`、`T2A_LLM_MODEL` を設定します。Fish Audio のキーは引き続き必要です。
 
 ## 安全について
 

@@ -3,10 +3,10 @@
 **A speech-to-speech model + Claude Code.** Talk, out loud, to the session you already have open.
 
 > [!IMPORTANT]
-> **Voice calls require API keys.** Voice API usage is billed separately from Claude Code.
+> **Both officially supported setups require an OpenAI API key.** Voice API usage is billed separately from Claude Code.
 >
-> - **GPT-Live** needs just one OpenAI API key.
-> - **Fish Audio Live 3** needs a Fish Audio API key plus a key for the model that writes the replies. Use OpenAI or another Chat Completions-compatible provider.
+> - **GPT-Live** needs only your OpenAI key.
+> - **Fish Audio Live 3** also needs a Fish Audio key.
 
 ```
 you  ⇄  realtime voice model (GPT-Live, Fish Audio Live)  ⇄  talk2agent  ⇄  your Claude Code session
@@ -33,7 +33,7 @@ You need Claude Code, Node.js 20 or later, and the API key or keys listed above 
 /plugin install t2a@talk2agent
 ```
 
-Claude Code asks for the keys. You can leave them empty: set `OPENAI_API_KEY` or `FISH_API_KEY` in your shell instead, or just start talking. If no key is set, Claude looks for one in a `.env` file of your project, asks whether to use it, and carries on without a restart.
+Claude Code asks for the keys. You can leave the fields empty and set `OPENAI_API_KEY` in your shell. For Fish Audio, also set `FISH_API_KEY`. If no key is set, Claude looks for one in a `.env` file of your project, asks whether to use it, and carries on without a restart.
 
 Then, in any session:
 
@@ -62,7 +62,7 @@ You do not have to remember the command. Asking in your own words works too: "le
 | | GPT-Live | Fish Audio Live 3 |
 |---|---|---|
 | Model | `gpt-live-1.1` | `live-3`, plus a small LLM that writes the words |
-| Keys | OpenAI | Fish Audio, and OpenAI or any Chat Completions server |
+| Keys | OpenAI | OpenAI + Fish Audio |
 | Audio path | browser ⇄ OpenAI (WebRTC) | browser ⇄ your machine ⇄ Fish Audio |
 
 You pay the providers directly; see [OpenAI](https://developers.openai.com/api/docs/pricing) and [Fish Audio](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits) for prices. Both charge for connected time, including silence. talk2agent hangs up when you close the tab, and after 10 minutes of silence (30 while the agent is working).
@@ -86,7 +86,7 @@ GPT-Live has a feature made for this: **client delegation**. The session is crea
 
 ![talk2agent with Fish Audio Live](docs/architecture-fish-live.png)
 
-Fish Audio Live hears, takes turns and speaks, but something else has to write the words. A small text LLM does that (any OpenAI-compatible chat model; see [Settings](#settings)), and its only tool, `ask_agent`, is the hand-over. Here the audio passes through the local process. From the hub onwards, everything is the same.
+Fish Audio Live hears, takes turns and speaks, but something else has to write the words. By default, an OpenAI text model writes the replies and uses its only tool, `ask_agent`, to hand requests to Claude Code. Here the audio passes through the local process. From the hub onwards, everything is the same.
 
 ### On the Claude Code side
 
@@ -107,12 +107,14 @@ Environment variables, all optional.
 | `T2A_GPT_LIVE_VOICE` | chosen on the page | A [GPT-Live voice](https://developers.openai.com/api/docs/guides/live-conversations#voice-options) |
 | `T2A_FISH_VOICE` | chosen on the page | A Fish Voice Library reference ID |
 | `T2A_LLM_MODEL` | `gpt-6-luna` | Writes the words for Fish Audio Live |
-| `T2A_LLM_BASE_URL`, `T2A_LLM_API_KEY` | OpenAI | Any server with Chat Completions, streaming and tools |
+| `T2A_LLM_BASE_URL`, `T2A_LLM_API_KEY` | OpenAI | Advanced provider override for Fish Audio (see below) |
 | `T2A_LLM_EFFORT` | `none` on OpenAI | Sent as `reasoning_effort` |
 | `T2A_PORT` | `8890` | The next free port is used if it is taken |
 | `T2A_IDLE_MINUTES` | `10` | |
 | `T2A_OPEN_BROWSER` | `1` | `0` only prints the URL |
 | `T2A_LOG` | on | Diagnostic log; `0` for none, or a path |
+
+**Advanced option outside official support.** For Fish Audio, you can replace OpenAI with a Chat Completions provider that supports streaming and tool calls. Set `T2A_LLM_BASE_URL`, `T2A_LLM_API_KEY` and `T2A_LLM_MODEL` for that provider. You still need your Fish Audio key.
 
 **When a call does not work**, look at `~/.local/state/talk2agent/talk.log`. It records the steps of each call, connection states and error messages, and never what was said or any key. `T2A_LOG=0` turns it off; `T2A_LOG=/some/path` moves it.
 
