@@ -24,6 +24,8 @@ You speak in a browser tab. A full-duplex voice model holds the conversation, wi
 
 ![The talk2agent page during a call](docs/screenshot.png)
 
+Claude Code’s answer appears on the page as soon as it arrives, even if playback stalls. During a Fish Audio call, the voice reads the agent’s answer directly.
+
 ## Install
 
 You need Claude Code, Node.js 20 or later, and the API key or keys listed above for your chosen voice.

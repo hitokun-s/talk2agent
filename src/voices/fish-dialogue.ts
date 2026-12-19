@@ -1,3 +1,4 @@
+import { log } from '../log.js';
 import { languageName } from '../prompt.js';
 import type { FishEvent } from './fish-socket.js';
 import type { Llm, Message } from './llm.js';
@@ -25,6 +26,8 @@ interface Run {
   spoke: boolean;
   /** How much of the answer the page has been shown. */
   shown: number;
+  /** The page already received the exact words in a result event. */
+  displayedResult?: boolean;
   /** Fish has finished with this reply; later text must go out under a new id. */
   replyDone: boolean;
   /** Text that was written but that the user did not get to hear. */
@@ -70,6 +73,8 @@ export class FishDialogue {
   private eager?: Run;
   /** Results from the agent, waiting for a gap in the conversation. */
   private readonly inbox: string[] = [];
+  private readonly answers: string[] = [];
+  private answerTimer?: NodeJS.Timeout;
   private userTalking = false;
   private counter = 0;
   private stopped = false;
@@ -98,7 +103,15 @@ export class FishDialogue {
     this.pump();
   }
 
+  speakAnswer(text: string) {
+    if (this.stopped || !text.trim()) return;
+    this.answers.push(text);
+    log('fish.answer.queued', { busy: !!this.current, eager: !!this.eager, talking: this.userTalking });
+    this.pump();
+  }
+
   stop() {
+    clearTimeout(this.answerTimer);
     this.stopped = true;
     for (const run of this.runs.values()) this.drop(run);
   }
@@ -197,10 +210,12 @@ export class FishDialogue {
     const heard = String(e.heard_text ?? '').trim();
     run.unheard = e.status === 'completed' ? '' : e.unheard_text || (heard ? '' : (run.message.content ?? ''));
     // The page has the words as they were sent. Only add what it has not seen, or that they were cut.
-    if (!run.shown) {
-      if (heard) this.events.transcript('assistant', `${heard} `);
-    } else this.events.transcript('assistant', e.status === 'completed' ? ' ' : '… ');
+    if (!run.displayedResult) {
+      if (run.shown) this.events.transcript('assistant', e.status === 'completed' ? ' ' : '… ');
+      else if (heard) this.events.transcript('assistant', `${heard} `);
+    }
     this.settle(run, heard);
+    log('fish.reply.done', { completed: e.status === 'completed', heard: heard.length });
     if (run !== this.current) return;
     if (e.status === 'completed') {
       this.current = undefined;
@@ -219,12 +234,18 @@ export class FishDialogue {
     this.current = undefined;
     const rest = run.unheard.trim();
     if (!rest) return this.pump();
+    this.readAloud(rest, run.displayedResult);
+  }
+
+  private readAloud(rest: string, displayedResult = false) {
     const next = this.newRun();
     next.committed = true;
+    next.displayedResult = displayedResult;
     next.generating = false;
     this.current = next;
     this.remember(next.message);
-    for (let i = 0; i < rest.length; i += MAX_CHUNK) this.utter(next, rest.slice(i, i + MAX_CHUNK));
+    const chars = Array.from(rest);
+    for (let i = 0; i < chars.length; i += MAX_CHUNK) this.utter(next, chars.slice(i, i + MAX_CHUNK).join(''));
     this.utter(next, '', true);
   }
 
@@ -250,6 +271,7 @@ export class FishDialogue {
         this.settle(run, '');
         if (this.current === run) this.current = undefined;
         if (this.eager === run) this.eager = undefined;
+        this.pump();
       })
       .finally(() => {
         run.generating = false;
@@ -342,7 +364,7 @@ export class FishDialogue {
    * to a turn that may not be over yet is held back: it may never be said.
    */
   private show(run: Run) {
-    if (!run.committed || run.replyDone) return;
+    if (!run.committed || run.replyDone || run.displayedResult) return;
     const text = run.message.content ?? '';
     if (text.length <= run.shown) return;
     this.events.transcript('assistant', text.slice(run.shown));
@@ -351,8 +373,34 @@ export class FishDialogue {
 
   /** Tells the user what the agent reported, as soon as nobody is talking. */
   private pump() {
-    if (this.stopped || !this.inbox.length) return;
-    if (this.current || this.eager || this.userTalking) return;
+    if (this.stopped || (!this.inbox.length && !this.answers.length)) return;
+    if (this.current || this.eager || this.userTalking) {
+      // A short acknowledgement can miss reply.done. Do not wait forever behind it.
+      const run = this.current;
+      if (this.answers.length && run?.message.tool_calls && !this.answerTimer) {
+        const delay = Math.max(12000, (run.message.content?.length ?? 0) * 500);
+        this.answerTimer = setTimeout(() => {
+          this.answerTimer = undefined;
+          if (this.stopped || !this.answers.length) return;
+          if (run !== this.current) return this.pump();
+          if (this.userTalking || this.eager || !run.message.tool_calls) return;
+          log('fish.ack.timeout');
+          this.current = undefined;
+          this.discard(run);
+          this.pump();
+        }, delay);
+        this.answerTimer.unref();
+      }
+      return;
+    }
+    clearTimeout(this.answerTimer);
+    this.answerTimer = undefined;
+    const answer = this.answers.shift();
+    if (answer) {
+      log('fish.answer.sending', { chars: answer.length });
+      this.readAloud(answer, true);
+      return;
+    }
     this.takeInbox();
     // Without the tool, so that a report cannot be handed straight back as a new request.
     this.current = this.answer(undefined, undefined, []);

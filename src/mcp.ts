@@ -151,7 +151,7 @@ export function mcpServer(talk: Talk, version: string): McpServer {
     'talk_reply',
     {
       title: 'Answer by voice',
-      description: 'Finishes a task. The voice tells the user `text` in its own words.',
+      description: 'Finishes a task. The page shows `text` immediately and the voice may read it verbatim.',
       inputSchema: {
         task_id: z
           .string()

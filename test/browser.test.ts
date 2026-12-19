@@ -10,7 +10,7 @@ afterEach(() => {
 function page() {
   vi.useFakeTimers();
   const elements: Record<string, any> = {};
-  const element = () => ({ append() {}, replaceChildren() {}, setAttribute() {}, remove() {} });
+  const element = () => ({ append: vi.fn(), replaceChildren() {}, setAttribute() {}, remove() {} });
   const track = { enabled: true, getSettings: () => ({}), stop: vi.fn() };
   const getUserMedia = vi.fn(async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }));
   const send = vi.fn();
@@ -59,6 +59,15 @@ function page() {
   const frame = () => ports.mic.onmessage({ data: Uint8Array.of(42).buffer });
   return { elements, track, getUserMedia, send, receive, frame, socket };
 }
+
+it('shows the exact agent result even without speech, and keeps details separate', () => {
+  const { receive, elements } = page();
+  receive({ type: 'result', text: '完了しました。', details: 'README.md' });
+  expect(elements.log.append.mock.calls.map(([el]: [{ textContent: string }]) => el.textContent)).toEqual([
+    'Claude Code · 完了しました。',
+    'README.md',
+  ]);
+});
 
 it('mutes during permission, silences queued frames and keeps typing available', async () => {
   const { elements, track, send, receive, frame } = page();

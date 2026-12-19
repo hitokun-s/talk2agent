@@ -341,7 +341,8 @@ export class Hub {
     this.onEvent({ type: 'result', text, ...(details ? { details } : {}) });
     this.updateAgent();
     if (this.session) {
-      this.session.speak(text, id);
+      if (this.session.speakAnswer) this.session.speakAnswer(text);
+      else this.session.speak(text, id);
       return true;
     }
     this.undelivered.push(text);

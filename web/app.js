@@ -247,6 +247,8 @@ ws.onmessage = ({ data }) => {
   else if (m.type === 'task') task(m);
   else if (m.type === 'note') add('note', m.text);
   else if (m.type === 'result') {
+    // A completed task does not mean the voice provider played the answer.
+    if (m.text) add('answer', `Claude Code · ${m.text}`);
     if (m.details) add('details', m.details);
   } else if (m.type === 'flush') call?.flush?.();
   else if (m.type === 'error') add('error', m.message);
