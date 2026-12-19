@@ -1,15 +1,12 @@
 ---
 name: talk
 description: Talk with the user by voice in this session. Opens a page with a microphone, waits for spoken requests, does the work, and answers out loud. Use when the user wants to talk instead of type.
-argument-hint: "[stop]"
 allowed-tools: mcp__plugin_t2a_voice__talk_start, mcp__plugin_t2a_voice__talk_next, mcp__plugin_t2a_voice__talk_progress, mcp__plugin_t2a_voice__talk_reply, mcp__plugin_t2a_voice__talk_stop
 ---
 
 # Talk
 
 The user talks to a voice model on a web page. The voice model only keeps the conversation flowing. It passes on nearly every question and request to you, including general ones that have nothing to do with the project. You do the work and hand back the answer, and the voice says it.
-
-If the user wrote `stop` ($ARGUMENTS), call `talk_stop` and finish.
 
 ## Loop
 
