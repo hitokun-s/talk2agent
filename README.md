@@ -2,6 +2,12 @@
 
 **A speech-to-speech model + Claude Code.** Talk, out loud, to the session you already have open.
 
+> [!IMPORTANT]
+> **Voice calls require API keys.** Voice API usage is billed separately from Claude Code.
+>
+> - **GPT-Live** needs just one OpenAI API key.
+> - **Fish Audio Live 3** needs a Fish Audio API key plus a key for the model that writes the replies. Use OpenAI or another Chat Completions-compatible provider.
+
 ```
 you  ⇄  realtime voice model (GPT-Live, Fish Audio Live)  ⇄  talk2agent  ⇄  your Claude Code session
         does the talking                                     MCP           does the thinking and the work
@@ -20,7 +26,7 @@ You speak in a browser tab. A full-duplex voice model holds the conversation, wi
 
 ## Install
 
-You need Claude Code, Node.js 20 or later, and an API key for at least one voice.
+You need Claude Code, Node.js 20 or later, and the API key or keys listed above for your chosen voice.
 
 ```
 /plugin marketplace add hitokun-s/talk2agent

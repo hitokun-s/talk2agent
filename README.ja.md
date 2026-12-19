@@ -2,6 +2,12 @@
 
 **音声対話モデル（speech-to-speech）＋ Claude Code。** いま開いているセッションと、声で話します。
 
+> [!IMPORTANT]
+> **音声通話には API キーが必要です。** 音声 API の利用料は Claude Code とは別にかかります。
+>
+> - **GPT-Live** は OpenAI の API キー 1 つで使えます。
+> - **Fish Audio Live 3** は Fish Audio の API キーに加え、会話文を作るモデル用に OpenAI または他の Chat Completions 互換サービスの API キーが必要です。
+
 ```
 あなた  ⇄  リアルタイム音声モデル（GPT-Live、Fish Audio Live）  ⇄  talk2agent  ⇄  いまの Claude Code のセッション
            話すことを受け持つ                                      MCP           考えることと作業を受け持つ
@@ -43,7 +49,7 @@ Fish Audio Live は、聞く・間合いを取る・話すを受け持ちます�
 
 ## 入れ方
 
-Claude Code、Node.js 20 以上、どちらかの声の API キーが必要です。
+Claude Code、Node.js 20 以上、使いたい声に応じた API キー（上記）が必要です。
 
 ```
 /plugin marketplace add hitokun-s/talk2agent
