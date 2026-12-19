@@ -297,11 +297,14 @@ export class FishDialogue {
       if (at < 0) this.history.push(run.message, ...results);
       else this.history.splice(at + 1, 0, ...results);
       if (!run.spoke) {
-        await turn([], [
-          { ...run.message, content: null },
-          ...results,
-          { role: 'system', content: 'Acknowledge in a few words, without promising a result.' },
-        ]);
+        await turn(
+          [],
+          [
+            { ...run.message, content: null },
+            ...results,
+            { role: 'system', content: 'Acknowledge in a few words, without promising a result.' },
+          ],
+        );
       }
     }
     if (run.spoke) this.utter(run, '', true);

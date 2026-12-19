@@ -1,16 +1,18 @@
-import { decode, encode } from '@msgpack/msgpack';
 import type { AddressInfo } from 'node:net';
+import { decode, encode } from '@msgpack/msgpack';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 import { loadConfig } from '../src/config.js';
 import { fishLive } from '../src/voices/fish-live.js';
-import { FISH_SPEAKERS } from '../src/voices/speakers.js';
 import type { Llm, ToolCall, Turn } from '../src/voices/llm.js';
+import { FISH_SPEAKERS } from '../src/voices/speakers.js';
 import type { Line, VoiceEvents, VoiceSession } from '../src/voices/types.js';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ask = (request: string): ToolCall => ({
-  id: 'call_1', type: 'function', function: { name: 'ask_agent', arguments: JSON.stringify({ request }) },
+  id: 'call_1',
+  type: 'function',
+  function: { name: 'ask_agent', arguments: JSON.stringify({ request }) },
 });
 
 /** Speaks enough of the Duplex protocol to test against, over a real WebSocket. */
@@ -29,7 +31,13 @@ class FakeFish {
         if (m.type === 'audio') return void this.audio++;
         this.frames.push(m);
         if (m.type === 'session.start') {
-          this.send({ type: 'session.started', session_id: 's', audio: {}, limits: {}, text_rules: { ack_in_t: false, avoid: ['colon'] } });
+          this.send({
+            type: 'session.started',
+            session_id: 's',
+            audio: {},
+            limits: {},
+            text_rules: { ack_in_t: false, avoid: ['colon'] },
+          });
         }
       });
     });
@@ -41,7 +49,8 @@ class FakeFish {
   get replies() {
     const out: Record<string, { text: string; for?: string; last: boolean }> = {};
     for (const f of this.frames.filter((f) => f.type === 'reply.text')) {
-      const r = (out[f.reply_id] ??= { text: '', last: false, ...(f.for ? { for: f.for } : {}) });
+      out[f.reply_id] ??= { text: '', last: false, ...(f.for ? { for: f.for } : {}) };
+      const r = out[f.reply_id]!;
       r.text += f.text;
       r.last ||= !!f.last;
     }
@@ -58,17 +67,25 @@ describe('Fish Audio Live', () => {
   const script = (...turns: ((t: Turn) => Promise<ToolCall[]> | ToolCall[])[]) => {
     for (const turn of turns) llm.mockImplementationOnce(async (t) => turn(t));
   };
-  const say = (text: string, calls: ToolCall[] = []) => (t: Turn) => {
-    t.onText(text);
-    return calls;
-  };
+  const say =
+    (text: string, calls: ToolCall[] = []) =>
+    (t: Turn) => {
+      t.onText(text);
+      return calls;
+    };
 
   beforeEach(async () => {
     fish = new FakeFish();
     llm = vi.fn<Llm>(async () => []);
     events = {
-      ready: vi.fn(), transcript: vi.fn(), task: vi.fn(), usage: vi.fn(), error: vi.fn(),
-      closed: vi.fn(), audio: vi.fn(), flush: vi.fn(),
+      ready: vi.fn(),
+      transcript: vi.fn(),
+      task: vi.fn(),
+      usage: vi.fn(),
+      error: vi.fn(),
+      closed: vi.fn(),
+      audio: vi.fn(),
+      flush: vi.fn(),
     };
     // Most tests join a conversation that is under way, so that no greeting gets in their way.
     session = await connect([{ role: 'user', text: 'さっきの続き' }]);
@@ -143,7 +160,13 @@ describe('Fish Audio Live', () => {
     const id = fish.replies[0]!.id;
     fish.send({ type: 'turn.speech_started', turn_id: 't1' });
     fish.send({ type: 'reply.interrupted', reply_id: id, by: 'caller' });
-    fish.send({ type: 'reply.done', reply_id: id, status: 'interrupted', heard_text: '一つ目です。', unheard_text: '二つ目です。' });
+    fish.send({
+      type: 'reply.done',
+      reply_id: id,
+      status: 'interrupted',
+      heard_text: '一つ目です。',
+      unheard_text: '二つ目です。',
+    });
     await wait(50);
     expect(events.flush).toHaveBeenCalled();
     expect(fish.replies).toHaveLength(1);
@@ -152,7 +175,13 @@ describe('Fish Audio Live', () => {
     expect(fish.replies[1]).toMatchObject({ text: '二つ目です。', last: true });
 
     fish.send({ type: 'turn.speech_started', turn_id: 't2' });
-    fish.send({ type: 'reply.done', reply_id: fish.replies[1]!.id, status: 'interrupted', heard_text: '', unheard_text: '二つ目です。' });
+    fish.send({
+      type: 'reply.done',
+      reply_id: fish.replies[1]!.id,
+      status: 'interrupted',
+      heard_text: '',
+      unheard_text: '二つ目です。',
+    });
     fish.send({ type: 'turn.committed', turn_id: 't2', kind: 'turn', text: 'もういいよ' });
     await wait(50);
     const history = JSON.stringify(llm.mock.calls[1]![0].messages);
@@ -190,7 +219,10 @@ describe('Fish Audio Live', () => {
     await wait(50);
     expect(fish.replies.at(-1)).toMatchObject({ text: 'こんにちは。何をしましょうか。', last: true });
     const turn = llm.mock.calls.at(-1)![0];
-    expect(turn.messages.at(-1)).toMatchObject({ role: 'system', content: expect.stringMatching(/Greet the user now in Japanese/) });
+    expect(turn.messages.at(-1)).toMatchObject({
+      role: 'system',
+      content: expect.stringMatching(/Greet the user now in Japanese/),
+    });
     expect(turn.tools).toBeUndefined();
     expect(events.task).not.toHaveBeenCalled();
   });

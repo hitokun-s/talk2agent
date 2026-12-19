@@ -1,9 +1,9 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
@@ -37,7 +37,14 @@ describe('the built plugin', () => {
 
   it('offers the tools the skill names', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['talk_start', 'talk_next', 'talk_progress', 'talk_reply', 'talk_stop', 'talk_hook']);
+    expect(tools.map((t) => t.name)).toEqual([
+      'talk_start',
+      'talk_next',
+      'talk_progress',
+      'talk_reply',
+      'talk_stop',
+      'talk_hook',
+    ]);
   });
 
   it('serves the page only to this machine, and the socket only with the token', async () => {
@@ -63,7 +70,9 @@ describe('the built plugin', () => {
     const next = call('talk_next');
     ws.send(JSON.stringify({ type: 'typed', text: 'README.md' }));
     expect(await next).toMatchObject({ status: 'task', task: { source: 'typed', request: 'README.md' } });
-    expect(await call('talk_reply', { task_id: 'typed_1', text: 'ok' })).toMatchObject({ note: expect.stringContaining('hung up') });
+    expect(await call('talk_reply', { task_id: 'typed_1', text: 'ok' })).toMatchObject({
+      note: expect.stringContaining('hung up'),
+    });
     ws.close();
   });
 
@@ -99,9 +108,15 @@ describe('the built plugin', () => {
       expect(await start()).toMatchObject({ status: 'not configured', reason: expect.stringContaining('cannot read') });
       writeFileSync(join(dir, 'missing'), '');
       const none = await start();
-      expect(none).toMatchObject({ status: 'not configured', reason: expect.stringContaining('needs an OpenAI API key') });
+      expect(none).toMatchObject({
+        status: 'not configured',
+        reason: expect.stringContaining('needs an OpenAI API key'),
+      });
       expect(none.key_names).toContain('OPENAI_API_KEY');
-      expect(await start({ env_file: join(dir, 'nope') })).toMatchObject({ status: 'not configured', reason: expect.stringContaining('ENOENT') });
+      expect(await start({ env_file: join(dir, 'nope') })).toMatchObject({
+        status: 'not configured',
+        reason: expect.stringContaining('ENOENT'),
+      });
       writeFileSync(join(dir, '.env'), 'export OPENAI_API_KEY="from-file"\n');
       const ok = await start({ env_file: join(dir, '.env') });
       expect(ok).toMatchObject({ opened: false, keys_from: join(dir, '.env') });

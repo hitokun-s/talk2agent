@@ -1,9 +1,9 @@
 import type { Config } from '../config.js';
 import { earlier, greeting, handoffRules, persona } from '../prompt.js';
 import { FishDialogue } from './fish-dialogue.js';
-import { FishSocket, type FishEvent, type FishSocketOptions } from './fish-socket.js';
-import { FISH_SPEAKERS, pickSpeaker } from './speakers.js';
+import { type FishEvent, FishSocket, type FishSocketOptions } from './fish-socket.js';
 import { chatCompletions, type Llm } from './llm.js';
+import { FISH_SPEAKERS, pickSpeaker } from './speakers.js';
 import type { ConnectOptions, Voice, VoiceEvents, VoiceSession } from './types.js';
 
 /** Session time limit, server restart, server busy: a new connection can continue the talk. */
@@ -133,7 +133,8 @@ class FishLiveSession implements VoiceSession {
       this.events,
       this.options.language,
     );
-    if (!this.options.history.length) this.dialogue.greet(
+    if (!this.options.history.length)
+      this.dialogue.greet(
         `${greeting(this.options.language)} Nothing has been asked yet, so there is nothing to hand over: write the greeting and nothing else.`,
       );
   }

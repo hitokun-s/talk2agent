@@ -99,7 +99,8 @@ The process is an ordinary MCP server, so other agents can call the same tools. 
 
 ```
 npm install
-npm run check              # types, tests, build
+npm run check              # lint, types, tests, build
+npm run format             # fix formatting and lint findings
 claude --plugin-dir .      # try your copy
 ```
 

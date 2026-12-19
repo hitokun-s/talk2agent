@@ -1,8 +1,8 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolve } from 'node:path';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { hookOutput } from './hook.js';
 import { KEY_NAMES } from './config.js';
+import { hookOutput } from './hook.js';
 import type { Hub, Task } from './hub.js';
 
 /** What the tools need from the rest of the program. */
@@ -148,8 +148,7 @@ export function mcpServer(talk: Talk, version: string): McpServer {
     'talk_reply',
     {
       title: 'Answer by voice',
-      description:
-        'Finishes a task. The voice tells the user `text` in its own words.',
+      description: 'Finishes a task. The voice tells the user `text` in its own words.',
       inputSchema: {
         task_id: z
           .string()

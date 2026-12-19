@@ -1,13 +1,13 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import pkg from '../package.json' with { type: 'json' };
 import { openBrowser } from './browser.js';
-import { loadConfig, type Config } from './config.js';
+import { type Config, loadConfig } from './config.js';
 import { Hub } from './hub.js';
 import { mcpServer } from './mcp.js';
 import { TalkServer } from './server.js';
 import { fishLive } from './voices/fish-live.js';
 import { gptLive } from './voices/gpt-live.js';
 import type { Voice } from './voices/types.js';
-import pkg from '../package.json' with { type: 'json' };
 
 const voicesOf = (c: Config): Voice[] => [gptLive(c), fishLive(c)]; // Add a voice here.
 
@@ -46,7 +46,11 @@ const mcp = mcpServer(
     // Every session with the plugin runs this program. Until somebody talks, it does nothing.
     async open() {
       if (!server) {
-        const s = new TalkServer(hub, () => voices, () => config.defaultVoice);
+        const s = new TalkServer(
+          hub,
+          () => voices,
+          () => config.defaultVoice,
+        );
         await s.listen(config.port);
         server = s;
       }

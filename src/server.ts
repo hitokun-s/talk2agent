@@ -1,12 +1,12 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { WebSocketServer, type WebSocket } from 'ws';
+import { type WebSocket, WebSocketServer } from 'ws';
+import app from '../web/app.js';
+import page from '../web/index.html';
+import worklet from '../web/worklet.js';
 import type { Hub } from './hub.js';
 import type { Voice } from './voices/types.js';
-import page from '../web/index.html';
-import app from '../web/app.js';
-import worklet from '../web/worklet.js';
 
 const ASSETS: Record<string, [string, string]> = {
   '/': ['text/html; charset=utf-8', page],

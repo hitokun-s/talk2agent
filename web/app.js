@@ -1,35 +1,72 @@
 const TEXT = {
   en: {
-    voice: 'Voice', language: 'Language', speaker: 'Speaker', f: 'female', m: 'male', start: 'Start talking', stop: 'Hang up', send: 'Send',
+    voice: 'Voice',
+    language: 'Language',
+    speaker: 'Speaker',
+    f: 'female',
+    m: 'male',
+    start: 'Start talking',
+    stop: 'Hang up',
+    send: 'Send',
     placeholder: 'Type names, paths or links here',
     hint: 'Press “Start talking” and ask for anything you would type in the terminal. Work that takes a while goes on while you chat.',
-    connecting: 'Connecting…', idle: 'Not connected', listening: 'Agent is ready', working: 'Agent is working',
+    connecting: 'Connecting…',
+    idle: 'Not connected',
+    listening: 'Agent is ready',
+    working: 'Agent is working',
     away: 'Agent is not listening. Run /t2a:talk in the terminal.',
     gone: 'The terminal session has ended. You can close this page.',
     elsewhere: 'This conversation was opened in another tab.',
-    sent: 'Waiting for the agent', taken: 'Agent is on it', done: 'Done',
-    noVoice: 'No voice can be used yet, because the API keys are missing. Ask the agent in the terminal to set them up: it can take them from a .env file of your project.',
+    sent: 'Waiting for the agent',
+    taken: 'Agent is on it',
+    done: 'Done',
+    noVoice:
+      'No voice can be used yet, because the API keys are missing. Ask the agent in the terminal to set them up: it can take them from a .env file of your project.',
     blocked: 'API key missing',
-    noMic: 'The microphone is not available: ', silence: 'Hung up after a long silence.',
-    lost: 'The connection was lost.', minutes: 'min',
+    noMic: 'The microphone is not available: ',
+    silence: 'Hung up after a long silence.',
+    lost: 'The connection was lost.',
+    minutes: 'min',
   },
   ja: {
-    voice: '声', language: '言語', speaker: '話し手', f: '女性', m: '男性', start: '話し始める', stop: '通話を終える', send: '送る',
+    voice: '声',
+    language: '言語',
+    speaker: '話し手',
+    f: '女性',
+    m: '男性',
+    start: '話し始める',
+    stop: '通話を終える',
+    send: '送る',
     placeholder: '名前・パス・リンクなどはここに入力',
     hint: '「話し始める」を押して、ターミナルに打つのと同じことを声で頼んでください。時間のかかる作業の間も、会話を続けられます。',
-    connecting: 'つないでいます…', idle: '未接続', listening: 'エージェントは待機中', working: 'エージェントが作業中',
+    connecting: 'つないでいます…',
+    idle: '未接続',
+    listening: 'エージェントは待機中',
+    working: 'エージェントが作業中',
     away: 'エージェントが待機していません。ターミナルで /t2a:talk を実行してください。',
     gone: 'ターミナルのセッションが終わりました。このページは閉じてかまいません。',
     elsewhere: 'この会話は別のタブで開かれました。',
-    sent: 'エージェントの手が空くのを待っています', taken: 'エージェントが対応中', done: '完了',
-    noVoice: 'API キーがないため、まだ話せません。ターミナルのエージェントに設定を頼んでください。プロジェクトの .env から読むこともできます。',
+    sent: 'エージェントの手が空くのを待っています',
+    taken: 'エージェントが対応中',
+    done: '完了',
+    noVoice:
+      'API キーがないため、まだ話せません。ターミナルのエージェントに設定を頼んでください。プロジェクトの .env から読むこともできます。',
     blocked: 'API キー未設定',
-    noMic: 'マイクを使えません: ', silence: 'しばらく会話がなかったので、通話を終えました。',
-    lost: '接続が切れました。', minutes: '分',
+    noMic: 'マイクを使えません: ',
+    silence: 'しばらく会話がなかったので、通話を終えました。',
+    lost: '接続が切れました。',
+    minutes: '分',
   },
 };
 const LANGUAGES = {
-  en: 'English', ja: '日本語', zh: '中文', ko: '한국어', es: 'Español', pt: 'Português', fr: 'Français', de: 'Deutsch',
+  en: 'English',
+  ja: '日本語',
+  zh: '中文',
+  ko: '한국어',
+  es: 'Español',
+  pt: 'Português',
+  fr: 'Français',
+  de: 'Deutsch',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -40,13 +77,29 @@ for (const el of document.querySelectorAll('[data-t]')) el.textContent = t[el.da
 $('typed').placeholder = t.placeholder;
 $('typed').setAttribute('aria-label', t.placeholder);
 
-const saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
-const save = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+const saved = (key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const save = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+};
 
 for (const [id, name] of Object.entries(LANGUAGES)) $('language').append(new Option(name, id));
 $('language').value = saved('language') ?? (LANGUAGES[system] ? system : 'en');
-$('language').onchange = () => { save('language', $('language').value); speakers(); };
-$('voice').onchange = () => { save('voice', $('voice').value); speakers(); };
+$('language').onchange = () => {
+  save('language', $('language').value);
+  speakers();
+};
+$('voice').onchange = () => {
+  save('voice', $('voice').value);
+  speakers();
+};
 $('speaker').onchange = () => save(speakerKey(), $('speaker').value);
 
 /** Remembered per voice and language, because nobody speaks them all. */
@@ -104,7 +157,10 @@ function transcript(role, delta) {
 const tasks = new Map();
 function task({ id, text, state }) {
   let el = tasks.get(id);
-  if (!el) tasks.set(id, (el = add('task', '')));
+  if (!el) {
+    el = add('task', '');
+    tasks.set(id, el);
+  }
   el.classList.toggle('done', state === 'done');
   el.textContent = text ? `${t[state]}: ${text}` : t[state];
 }
@@ -135,20 +191,21 @@ ws.onmessage = ({ data }) => {
     if (pick) {
       $('voice').value = pick;
       speakers();
-    }
-    else {
+    } else {
       $('hint')?.remove();
       add('error', [t.noVoice, ...voices.map((v) => `${v.label}: ${v.unavailable}`)].join('\n'));
     }
   } else if (m.type === 'answer') call?.answer?.(m.sdp);
-  else if (m.type === 'ready') { if (call) call.live = true; }
-  else if (m.type === 'agent') agent = m.state;
+  else if (m.type === 'ready') {
+    if (call) call.live = true;
+  } else if (m.type === 'agent') agent = m.state;
   else if (m.type === 'usage') seconds = m.seconds;
   else if (m.type === 'transcript') transcript(m.role, m.delta);
   else if (m.type === 'task') task(m);
   else if (m.type === 'note') add('note', m.text);
-  else if (m.type === 'result') { if (m.details) add('details', m.details); }
-  else if (m.type === 'flush') call?.flush?.();
+  else if (m.type === 'result') {
+    if (m.details) add('details', m.details);
+  } else if (m.type === 'flush') call?.flush?.();
   else if (m.type === 'error') add('error', m.message);
   else if (m.type === 'ended') {
     if (m.reason === 'idle') add('note', t.silence);
@@ -163,7 +220,8 @@ ws.onmessage = ({ data }) => {
 async function start() {
   const voice = voices.find((v) => v.id === $('voice').value);
   if (!voice || call) return;
-  const mine = (call = { live: false, close: [] });
+  const mine = { live: false, close: [] };
+  call = mine;
   seconds = 0;
   render();
   // Created within the click, or the browser will not let it make sound.
@@ -178,7 +236,9 @@ async function start() {
     } catch (e) {
       throw new Error(t.noMic + e.message);
     }
-    mine.close.push(() => mic.getTracks().forEach((track) => track.stop()));
+    mine.close.push(() => {
+      for (const track of mic.getTracks()) track.stop();
+    });
     if (call !== mine) return end(mine);
     const source = audio.createMediaStreamSource(mic);
     meter(mine, audio, source);
@@ -208,8 +268,12 @@ async function webrtc(mine, mic) {
   const pc = new RTCPeerConnection();
   mine.close.push(() => pc.close());
   for (const track of mic.getAudioTracks()) pc.addTrack(track, mic);
-  pc.ontrack = (e) => { $('out').srcObject = new MediaStream([e.track]); };
-  mine.close.push(() => { $('out').srcObject = null; });
+  pc.ontrack = (e) => {
+    $('out').srcObject = new MediaStream([e.track]);
+  };
+  mine.close.push(() => {
+    $('out').srcObject = null;
+  });
   pc.createDataChannel('oai-events'); // Required by the provider. Events reach us through the server.
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'failed' && call === mine) send({ type: 'stop' });

@@ -31,7 +31,10 @@ async function connect(language = 'en', history: { role: 'user' | 'assistant'; t
   const voice = gptLive(loadConfig({ OPENAI_API_KEY: 'sk-test' }), {
     fetch: (async (_url: string, init: RequestInit) => {
       bodies.push(JSON.parse(String(init.body)));
-      return Response.json({ session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'ANSWER' } }, { status: 201 });
+      return Response.json(
+        { session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'ANSWER' } },
+        { status: 201 },
+      );
     }) as typeof fetch,
     openSocket: (url, h) => {
       headers.push([url, h]);
@@ -41,15 +44,23 @@ async function connect(language = 'en', history: { role: 'user' | 'assistant'; t
     },
   });
   const events = {
-    ready: vi.fn(), transcript: vi.fn(), task: vi.fn(), usage: vi.fn(), error: vi.fn(),
-    closed: vi.fn(), audio: vi.fn(), flush: vi.fn(),
+    ready: vi.fn(),
+    transcript: vi.fn(),
+    task: vi.fn(),
+    usage: vi.fn(),
+    error: vi.fn(),
+    closed: vi.fn(),
+    audio: vi.fn(),
+    flush: vi.fn(),
   } satisfies VoiceEvents;
   const session = await voice.connect({ language, history, sdp: 'OFFER' }, events);
   return { session, events, sockets, bodies, headers };
 }
 
 const delegation = (id: string) => ({
-  type: 'session.delegation.created', event_id: `e_${id}`, delegation: { id, type: 'delegation', target: 'client' },
+  type: 'session.delegation.created',
+  event_id: `e_${id}`,
+  delegation: { id, type: 'delegation', target: 'client' },
 });
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -68,7 +79,11 @@ describe('GPT-Live', () => {
   it('asks for a greeting on a new call, but not when the user comes back', async () => {
     const fresh = await connect('ja');
     expect(fresh.bodies[0].session.input).toEqual([
-      { type: 'message', role: 'developer', content: [{ type: 'input_text', text: expect.stringMatching(/Greet the user now in Japanese/) }] },
+      {
+        type: 'message',
+        role: 'developer',
+        content: [{ type: 'input_text', text: expect.stringMatching(/Greet the user now in Japanese/) }],
+      },
     ]);
     const back = await connect('ja', [{ role: 'user', text: 'テストを流して' }]);
     expect(back.bodies[0].session.input).toBeUndefined();
@@ -135,6 +150,7 @@ describe('loadConfig', () => {
     expect(c).toMatchObject({ llmBaseUrl: 'https://example.com/v1', llmKey: undefined, llmEffort: undefined });
   });
   it('treats options the user skipped as unset', () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: Claude Code passes this text literally
     expect(loadConfig({ T2A_FISH_API_KEY: '${user_config.fish_api_key}' }).fishKey).toBeUndefined();
   });
 });

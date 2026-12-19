@@ -8,6 +8,7 @@ const FRAME_BYTES = (SAMPLE_RATE * 2 * FRAME_MS) / 1000;
 /** Microphone audio held while the network or the event loop stalls. Older audio is dropped. */
 const MAX_QUEUE_BYTES = SAMPLE_RATE * 2;
 
+// biome-ignore lint/suspicious/noExplicitAny: the events are checked where they are used
 export type FishEvent = { type: string } & Record<string, any>;
 
 export interface FishSocketOptions {

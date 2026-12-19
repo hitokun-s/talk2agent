@@ -50,11 +50,9 @@ export function chatCompletions(config: Config): Llm {
       const delta = JSON.parse(data).choices?.[0]?.delta;
       if (delta?.content) onText(delta.content);
       for (const part of delta?.tool_calls ?? []) {
-        const call = (calls[part.index ?? 0] ??= {
-          id: '',
-          type: 'function',
-          function: { name: '', arguments: '' },
-        });
+        const at = part.index ?? 0;
+        calls[at] ??= { id: '', type: 'function', function: { name: '', arguments: '' } };
+        const call = calls[at];
         if (part.id) call.id = part.id;
         if (part.function?.name) call.function.name = part.function.name;
         call.function.arguments += part.function?.arguments ?? '';

@@ -34140,6 +34140,55 @@ var StdioServerTransport = class {
   }
 };
 
+// package.json
+var package_default = {
+  name: "talk2agent",
+  version: "0.1.2",
+  description: "Talk to the coding agent you already have open. Swap the voice, swap the agent.",
+  type: "module",
+  license: "MIT",
+  bin: {
+    talk2agent: "dist/server.mjs"
+  },
+  files: [
+    "dist",
+    "skills",
+    ".claude-plugin",
+    ".mcp.json"
+  ],
+  engines: {
+    node: ">=20"
+  },
+  scripts: {
+    build: "node scripts/build.mjs",
+    lint: "biome check .",
+    format: "biome check --write .",
+    typecheck: "tsc --noEmit",
+    test: "vitest run",
+    check: "npm run lint && npm run typecheck && npm test && npm run build"
+  },
+  keywords: [
+    "claude-code",
+    "claude-code-plugin",
+    "voice",
+    "mcp",
+    "gpt-live",
+    "fish-audio"
+  ],
+  devDependencies: {
+    "@biomejs/biome": "2.6.11",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@msgpack/msgpack": "^3.1.3",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    esbuild: "^0.28.2",
+    typescript: "^7.0.2",
+    vitest: "^5.1.2",
+    ws: "^8.23.3",
+    zod: "^4.6.7"
+  }
+};
+
 // src/browser.ts
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -34459,6 +34508,9 @@ var Hub = class {
     if (this.session && Date.now() - this.lastActivity > limit) this.stop("idle");
   }
 };
+
+// src/mcp.ts
+import { resolve } from "node:path";
 
 // node_modules/zod/v3/helpers/util.js
 var util;
@@ -42504,9 +42556,6 @@ var EMPTY_COMPLETION_RESULT = {
   }
 };
 
-// src/mcp.ts
-import { resolve } from "node:path";
-
 // src/hook.ts
 function hookOutput(hub2, event, show2) {
   const tasks = event === "PostToolBatch" || event === "Stop" ? hub2.drain() : [];
@@ -42696,6 +42745,9 @@ var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 var wrapper_default = import_websocket.default;
 
+// web/app.js
+var app_default = "const TEXT = {\n  en: {\n    voice: 'Voice',\n    language: 'Language',\n    speaker: 'Speaker',\n    f: 'female',\n    m: 'male',\n    start: 'Start talking',\n    stop: 'Hang up',\n    send: 'Send',\n    placeholder: 'Type names, paths or links here',\n    hint: 'Press \u201CStart talking\u201D and ask for anything you would type in the terminal. Work that takes a while goes on while you chat.',\n    connecting: 'Connecting\u2026',\n    idle: 'Not connected',\n    listening: 'Agent is ready',\n    working: 'Agent is working',\n    away: 'Agent is not listening. Run /t2a:talk in the terminal.',\n    gone: 'The terminal session has ended. You can close this page.',\n    elsewhere: 'This conversation was opened in another tab.',\n    sent: 'Waiting for the agent',\n    taken: 'Agent is on it',\n    done: 'Done',\n    noVoice:\n      'No voice can be used yet, because the API keys are missing. Ask the agent in the terminal to set them up: it can take them from a .env file of your project.',\n    blocked: 'API key missing',\n    noMic: 'The microphone is not available: ',\n    silence: 'Hung up after a long silence.',\n    lost: 'The connection was lost.',\n    minutes: 'min',\n  },\n  ja: {\n    voice: '\u58F0',\n    language: '\u8A00\u8A9E',\n    speaker: '\u8A71\u3057\u624B',\n    f: '\u5973\u6027',\n    m: '\u7537\u6027',\n    start: '\u8A71\u3057\u59CB\u3081\u308B',\n    stop: '\u901A\u8A71\u3092\u7D42\u3048\u308B',\n    send: '\u9001\u308B',\n    placeholder: '\u540D\u524D\u30FB\u30D1\u30B9\u30FB\u30EA\u30F3\u30AF\u306A\u3069\u306F\u3053\u3053\u306B\u5165\u529B',\n    hint: '\u300C\u8A71\u3057\u59CB\u3081\u308B\u300D\u3092\u62BC\u3057\u3066\u3001\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u6253\u3064\u306E\u3068\u540C\u3058\u3053\u3068\u3092\u58F0\u3067\u983C\u3093\u3067\u304F\u3060\u3055\u3044\u3002\u6642\u9593\u306E\u304B\u304B\u308B\u4F5C\u696D\u306E\u9593\u3082\u3001\u4F1A\u8A71\u3092\u7D9A\u3051\u3089\u308C\u307E\u3059\u3002',\n    connecting: '\u3064\u306A\u3044\u3067\u3044\u307E\u3059\u2026',\n    idle: '\u672A\u63A5\u7D9A',\n    listening: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u5F85\u6A5F\u4E2D',\n    working: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u4F5C\u696D\u4E2D',\n    away: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u5F85\u6A5F\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u3067 /t2a:talk \u3092\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002',\n    gone: '\u30BF\u30FC\u30DF\u30CA\u30EB\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u7D42\u308F\u308A\u307E\u3057\u305F\u3002\u3053\u306E\u30DA\u30FC\u30B8\u306F\u9589\u3058\u3066\u304B\u307E\u3044\u307E\u305B\u3093\u3002',\n    elsewhere: '\u3053\u306E\u4F1A\u8A71\u306F\u5225\u306E\u30BF\u30D6\u3067\u958B\u304B\u308C\u307E\u3057\u305F\u3002',\n    sent: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u624B\u304C\u7A7A\u304F\u306E\u3092\u5F85\u3063\u3066\u3044\u307E\u3059',\n    taken: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u5BFE\u5FDC\u4E2D',\n    done: '\u5B8C\u4E86',\n    noVoice:\n      'API \u30AD\u30FC\u304C\u306A\u3044\u305F\u3081\u3001\u307E\u3060\u8A71\u305B\u307E\u305B\u3093\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u306E\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u8A2D\u5B9A\u3092\u983C\u3093\u3067\u304F\u3060\u3055\u3044\u3002\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E .env \u304B\u3089\u8AAD\u3080\u3053\u3068\u3082\u3067\u304D\u307E\u3059\u3002',\n    blocked: 'API \u30AD\u30FC\u672A\u8A2D\u5B9A',\n    noMic: '\u30DE\u30A4\u30AF\u3092\u4F7F\u3048\u307E\u305B\u3093: ',\n    silence: '\u3057\u3070\u3089\u304F\u4F1A\u8A71\u304C\u306A\u304B\u3063\u305F\u306E\u3067\u3001\u901A\u8A71\u3092\u7D42\u3048\u307E\u3057\u305F\u3002',\n    lost: '\u63A5\u7D9A\u304C\u5207\u308C\u307E\u3057\u305F\u3002',\n    minutes: '\u5206',\n  },\n};\nconst LANGUAGES = {\n  en: 'English',\n  ja: '\u65E5\u672C\u8A9E',\n  zh: '\u4E2D\u6587',\n  ko: '\uD55C\uAD6D\uC5B4',\n  es: 'Espa\xF1ol',\n  pt: 'Portugu\xEAs',\n  fr: 'Fran\xE7ais',\n  de: 'Deutsch',\n};\n\nconst $ = (id) => document.getElementById(id);\nconst system = navigator.language.slice(0, 2);\nconst t = TEXT[system] ?? TEXT.en;\ndocument.documentElement.lang = TEXT[system] ? system : 'en';\nfor (const el of document.querySelectorAll('[data-t]')) el.textContent = t[el.dataset.t];\n$('typed').placeholder = t.placeholder;\n$('typed').setAttribute('aria-label', t.placeholder);\n\nconst saved = (key) => {\n  try {\n    return localStorage.getItem(key);\n  } catch {\n    return null;\n  }\n};\nconst save = (key, value) => {\n  try {\n    localStorage.setItem(key, value);\n  } catch {}\n};\n\nfor (const [id, name] of Object.entries(LANGUAGES)) $('language').append(new Option(name, id));\n$('language').value = saved('language') ?? (LANGUAGES[system] ? system : 'en');\n$('language').onchange = () => {\n  save('language', $('language').value);\n  speakers();\n};\n$('voice').onchange = () => {\n  save('voice', $('voice').value);\n  speakers();\n};\n$('speaker').onchange = () => save(speakerKey(), $('speaker').value);\n\n/** Remembered per voice and language, because nobody speaks them all. */\nconst speakerKey = () => `speaker:${$('voice').value}:${$('language').value}`;\nfunction speakers() {\n  const list = voices.find((v) => v.id === $('voice').value)?.speakers[$('language').value] ?? [];\n  $('speaker').replaceChildren(...list.map((s) => new Option(`${s.name} \xB7 ${t[s.kind]}`, s.id)));\n  const last = saved(speakerKey());\n  if (list.some((s) => s.id === last)) $('speaker').value = last;\n}\n\nlet voices = [];\nlet call = null; // the conversation in progress, see start()\nlet agent = 'away';\nlet seconds = 0;\nlet closedForGood = null;\n\n// ---- what is on the page ----\n\nfunction render() {\n  const live = !!call?.live;\n  document.body.classList.toggle('live', live);\n  $('go').textContent = call ? t.stop : t.start;\n  $('go').disabled = !!closedForGood || !voices.some((v) => !v.unavailable);\n  $('voice').disabled = $('language').disabled = $('speaker').disabled = !!call;\n  $('typed').disabled = $('send').disabled = !live;\n  const minutes = seconds ? ` \xB7 ${(seconds / 60).toFixed(1)} ${t.minutes}` : '';\n  const idle = voices.length && voices.every((v) => v.unavailable) ? t.blocked : t.idle;\n  $('state').textContent = closedForGood ?? (!call ? idle : live ? t[agent] + minutes : t.connecting);\n}\n\nlet speaking = null;\nfunction add(cls, text) {\n  $('hint')?.remove();\n  const el = document.createElement('div');\n  el.className = cls;\n  el.textContent = text;\n  const log = $('log');\n  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;\n  log.append(el);\n  if (atEnd) log.scrollTop = log.scrollHeight;\n  speaking = null;\n  return el;\n}\n\nfunction transcript(role, delta) {\n  if (speaking?.role !== role) {\n    const el = add(role, '');\n    speaking = { role, el };\n  }\n  speaking.el.textContent += delta;\n  $('log').scrollTop = $('log').scrollHeight;\n}\n\nconst tasks = new Map();\nfunction task({ id, text, state }) {\n  let el = tasks.get(id);\n  if (!el) {\n    el = add('task', '');\n    tasks.set(id, el);\n  }\n  el.classList.toggle('done', state === 'done');\n  el.textContent = text ? `${t[state]}: ${text}` : t[state];\n}\n\n// ---- the link to the local server ----\n\nconst ws = new WebSocket(`ws://${location.host}/ws${location.search}`);\nws.binaryType = 'arraybuffer';\nconst send = (m) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));\nws.onclose = (e) => {\n  closedForGood = e.code === 4001 ? t.elsewhere : t.gone;\n  hangUp();\n};\nws.onmessage = ({ data }) => {\n  if (data instanceof ArrayBuffer) return call?.play?.(data);\n  const m = JSON.parse(data);\n  if (m.type === 'hello') {\n    voices = m.voices;\n    agent = m.agent;\n    $('voice').replaceChildren(); // \"hello\" comes again when keys are set up while the page is open\n    for (const v of voices) {\n      const o = new Option(v.unavailable ? `${v.label} (${v.unavailable})` : v.label, v.id);\n      o.disabled = !!v.unavailable;\n      $('voice').append(o);\n    }\n    const usable = (id) => voices.some((v) => v.id === id && !v.unavailable);\n    const pick = [saved('voice'), m.voice, ...voices.map((v) => v.id)].find(usable);\n    if (pick) {\n      $('voice').value = pick;\n      speakers();\n    } else {\n      $('hint')?.remove();\n      add('error', [t.noVoice, ...voices.map((v) => `${v.label}: ${v.unavailable}`)].join('\\n'));\n    }\n  } else if (m.type === 'answer') call?.answer?.(m.sdp);\n  else if (m.type === 'ready') {\n    if (call) call.live = true;\n  } else if (m.type === 'agent') agent = m.state;\n  else if (m.type === 'usage') seconds = m.seconds;\n  else if (m.type === 'transcript') transcript(m.role, m.delta);\n  else if (m.type === 'task') task(m);\n  else if (m.type === 'note') add('note', m.text);\n  else if (m.type === 'result') {\n    if (m.details) add('details', m.details);\n  } else if (m.type === 'flush') call?.flush?.();\n  else if (m.type === 'error') add('error', m.message);\n  else if (m.type === 'ended') {\n    if (m.reason === 'idle') add('note', t.silence);\n    else if (!['closed', 'failed', 'replaced'].includes(m.reason)) add('note', `${t.lost} (${m.reason})`);\n    hangUp();\n  }\n  render();\n};\n\n// ---- calls ----\n\nasync function start() {\n  const voice = voices.find((v) => v.id === $('voice').value);\n  if (!voice || call) return;\n  const mine = { live: false, close: [] };\n  call = mine;\n  seconds = 0;\n  render();\n  // Created within the click, or the browser will not let it make sound.\n  const audio = new AudioContext();\n  mine.close.push(() => audio.close());\n  try {\n    let mic;\n    try {\n      mic = await navigator.mediaDevices.getUserMedia({\n        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },\n      });\n    } catch (e) {\n      throw new Error(t.noMic + e.message);\n    }\n    mine.close.push(() => {\n      for (const track of mic.getTracks()) track.stop();\n    });\n    if (call !== mine) return end(mine);\n    const source = audio.createMediaStreamSource(mic);\n    meter(mine, audio, source);\n    const sdp = voice.transport === 'webrtc' ? await webrtc(mine, mic) : await pcm(mine, audio, source);\n    if (call !== mine) return end(mine);\n    send({ type: 'start', voice: voice.id, language: $('language').value, speaker: $('speaker').value, sdp });\n  } catch (e) {\n    add('error', e.message);\n    if (call === mine) hangUp();\n    else end(mine);\n  }\n}\n\nfunction end(c) {\n  for (const f of c.close.splice(0)) f();\n}\n\nfunction hangUp() {\n  const c = call;\n  call = null;\n  if (c) end(c);\n  render();\n}\n\n/** The browser and the provider talk directly; the local server only passes the handshake on. */\nasync function webrtc(mine, mic) {\n  const pc = new RTCPeerConnection();\n  mine.close.push(() => pc.close());\n  for (const track of mic.getAudioTracks()) pc.addTrack(track, mic);\n  pc.ontrack = (e) => {\n    $('out').srcObject = new MediaStream([e.track]);\n  };\n  mine.close.push(() => {\n    $('out').srcObject = null;\n  });\n  pc.createDataChannel('oai-events'); // Required by the provider. Events reach us through the server.\n  pc.onconnectionstatechange = () => {\n    if (pc.connectionState === 'failed' && call === mine) send({ type: 'stop' });\n  };\n  mine.answer = (sdp) => pc.setRemoteDescription({ type: 'answer', sdp }).catch((e) => add('error', e.message));\n  await pc.setLocalDescription(await pc.createOffer());\n  await new Promise((resolve) => {\n    if (pc.iceGatheringState === 'complete') return resolve();\n    setTimeout(resolve, 2000);\n    pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();\n  });\n  return pc.localDescription.sdp;\n}\n\n/** Audio goes through the local server in both directions. */\nasync function pcm(mine, audio, source) {\n  await audio.audioWorklet.addModule('/worklet.js');\n  const mic = new AudioWorkletNode(audio, 'mic', { numberOfOutputs: 0 });\n  mic.port.onmessage = ({ data }) => {\n    if (mine.live && ws.readyState === WebSocket.OPEN) ws.send(data);\n  };\n  source.connect(mic);\n  const speaker = new AudioWorkletNode(audio, 'speaker', { numberOfInputs: 0, outputChannelCount: [1] });\n  speaker.connect(audio.destination);\n  mine.play = (data) => speaker.port.postMessage(data, [data]);\n  mine.flush = () => speaker.port.postMessage('flush');\n}\n\n/** Shows that the microphone works. */\nfunction meter(mine, audio, source) {\n  const analyser = audio.createAnalyser();\n  analyser.fftSize = 512;\n  source.connect(analyser);\n  const samples = new Float32Array(analyser.fftSize);\n  const timer = setInterval(() => {\n    analyser.getFloatTimeDomainData(samples);\n    const loud = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);\n    $('level').style.setProperty('--loud', (1 + Math.min(loud * 8, 1)).toFixed(2));\n  }, 80);\n  mine.close.push(() => clearInterval(timer));\n}\n\n$('go').onclick = () => {\n  if (!call) return void start();\n  send({ type: 'stop' });\n  hangUp();\n};\n$('form').onsubmit = (e) => {\n  e.preventDefault();\n  const text = $('typed').value.trim();\n  if (!text) return;\n  send({ type: 'typed', text });\n  add('user', text);\n  $('typed').value = '';\n};\nrender();\n";
+
 // web/index.html
 var web_default = `<!doctype html>
 <html lang="en">
@@ -42722,6 +42774,7 @@ var web_default = `<!doctype html>
     background: var(--card); padding: 8px 12px; min-height: 44px; }
   button { cursor: pointer; }
   button.main { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 600; padding-inline: 22px; }
+  form input { flex: 1; min-width: 0; }
   button:disabled, select:disabled, input:disabled { opacity: .55; cursor: default; }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   label { display: inline-flex; gap: 6px; align-items: center; color: var(--soft); font-size: 14px; }
@@ -42740,12 +42793,11 @@ var web_default = `<!doctype html>
     white-space: pre-wrap; font: 13px/1.55 ui-monospace, monospace; }
   .hint { margin: auto; color: var(--soft); text-align: center; max-width: 34em; }
   form { display: flex; gap: 8px; max-width: 760px; margin: 0 auto; }
-  form input { flex: 1; min-width: 0; }
 </style>
 </head>
 <body>
 <header>
-  <button id="go" class="main" disabled></button>
+  <button type="button" id="go" class="main" disabled></button>
   <label><span data-t="voice"></span><select id="voice"></select></label>
   <label><span data-t="language"></span><select id="language"></select></label>
   <label><span data-t="speaker"></span><select id="speaker"></select></label>
@@ -42754,16 +42806,13 @@ var web_default = `<!doctype html>
 <main id="log" aria-live="polite"><p class="hint" id="hint" data-t="hint"></p></main>
 <footer><form id="form">
   <input id="typed" autocomplete="off" disabled>
-  <button id="send" disabled data-t="send"></button>
+  <button type="submit" id="send" disabled data-t="send"></button>
 </form></footer>
 <audio id="out" autoplay></audio>
 <script src="/app.js"></script>
 </body>
 </html>
 `;
-
-// web/app.js
-var app_default = "const TEXT = {\n  en: {\n    voice: 'Voice', language: 'Language', speaker: 'Speaker', f: 'female', m: 'male', start: 'Start talking', stop: 'Hang up', send: 'Send',\n    placeholder: 'Type names, paths or links here',\n    hint: 'Press \u201CStart talking\u201D and ask for anything you would type in the terminal. Work that takes a while goes on while you chat.',\n    connecting: 'Connecting\u2026', idle: 'Not connected', listening: 'Agent is ready', working: 'Agent is working',\n    away: 'Agent is not listening. Run /t2a:talk in the terminal.',\n    gone: 'The terminal session has ended. You can close this page.',\n    elsewhere: 'This conversation was opened in another tab.',\n    sent: 'Waiting for the agent', taken: 'Agent is on it', done: 'Done',\n    noVoice: 'No voice can be used yet, because the API keys are missing. Ask the agent in the terminal to set them up: it can take them from a .env file of your project.',\n    blocked: 'API key missing',\n    noMic: 'The microphone is not available: ', silence: 'Hung up after a long silence.',\n    lost: 'The connection was lost.', minutes: 'min',\n  },\n  ja: {\n    voice: '\u58F0', language: '\u8A00\u8A9E', speaker: '\u8A71\u3057\u624B', f: '\u5973\u6027', m: '\u7537\u6027', start: '\u8A71\u3057\u59CB\u3081\u308B', stop: '\u901A\u8A71\u3092\u7D42\u3048\u308B', send: '\u9001\u308B',\n    placeholder: '\u540D\u524D\u30FB\u30D1\u30B9\u30FB\u30EA\u30F3\u30AF\u306A\u3069\u306F\u3053\u3053\u306B\u5165\u529B',\n    hint: '\u300C\u8A71\u3057\u59CB\u3081\u308B\u300D\u3092\u62BC\u3057\u3066\u3001\u30BF\u30FC\u30DF\u30CA\u30EB\u306B\u6253\u3064\u306E\u3068\u540C\u3058\u3053\u3068\u3092\u58F0\u3067\u983C\u3093\u3067\u304F\u3060\u3055\u3044\u3002\u6642\u9593\u306E\u304B\u304B\u308B\u4F5C\u696D\u306E\u9593\u3082\u3001\u4F1A\u8A71\u3092\u7D9A\u3051\u3089\u308C\u307E\u3059\u3002',\n    connecting: '\u3064\u306A\u3044\u3067\u3044\u307E\u3059\u2026', idle: '\u672A\u63A5\u7D9A', listening: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306F\u5F85\u6A5F\u4E2D', working: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u4F5C\u696D\u4E2D',\n    away: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u5F85\u6A5F\u3057\u3066\u3044\u307E\u305B\u3093\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u3067 /t2a:talk \u3092\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002',\n    gone: '\u30BF\u30FC\u30DF\u30CA\u30EB\u306E\u30BB\u30C3\u30B7\u30E7\u30F3\u304C\u7D42\u308F\u308A\u307E\u3057\u305F\u3002\u3053\u306E\u30DA\u30FC\u30B8\u306F\u9589\u3058\u3066\u304B\u307E\u3044\u307E\u305B\u3093\u3002',\n    elsewhere: '\u3053\u306E\u4F1A\u8A71\u306F\u5225\u306E\u30BF\u30D6\u3067\u958B\u304B\u308C\u307E\u3057\u305F\u3002',\n    sent: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306E\u624B\u304C\u7A7A\u304F\u306E\u3092\u5F85\u3063\u3066\u3044\u307E\u3059', taken: '\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u304C\u5BFE\u5FDC\u4E2D', done: '\u5B8C\u4E86',\n    noVoice: 'API \u30AD\u30FC\u304C\u306A\u3044\u305F\u3081\u3001\u307E\u3060\u8A71\u305B\u307E\u305B\u3093\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u306E\u30A8\u30FC\u30B8\u30A7\u30F3\u30C8\u306B\u8A2D\u5B9A\u3092\u983C\u3093\u3067\u304F\u3060\u3055\u3044\u3002\u30D7\u30ED\u30B8\u30A7\u30AF\u30C8\u306E .env \u304B\u3089\u8AAD\u3080\u3053\u3068\u3082\u3067\u304D\u307E\u3059\u3002',\n    blocked: 'API \u30AD\u30FC\u672A\u8A2D\u5B9A',\n    noMic: '\u30DE\u30A4\u30AF\u3092\u4F7F\u3048\u307E\u305B\u3093: ', silence: '\u3057\u3070\u3089\u304F\u4F1A\u8A71\u304C\u306A\u304B\u3063\u305F\u306E\u3067\u3001\u901A\u8A71\u3092\u7D42\u3048\u307E\u3057\u305F\u3002',\n    lost: '\u63A5\u7D9A\u304C\u5207\u308C\u307E\u3057\u305F\u3002', minutes: '\u5206',\n  },\n};\nconst LANGUAGES = {\n  en: 'English', ja: '\u65E5\u672C\u8A9E', zh: '\u4E2D\u6587', ko: '\uD55C\uAD6D\uC5B4', es: 'Espa\xF1ol', pt: 'Portugu\xEAs', fr: 'Fran\xE7ais', de: 'Deutsch',\n};\n\nconst $ = (id) => document.getElementById(id);\nconst system = navigator.language.slice(0, 2);\nconst t = TEXT[system] ?? TEXT.en;\ndocument.documentElement.lang = TEXT[system] ? system : 'en';\nfor (const el of document.querySelectorAll('[data-t]')) el.textContent = t[el.dataset.t];\n$('typed').placeholder = t.placeholder;\n$('typed').setAttribute('aria-label', t.placeholder);\n\nconst saved = (key) => { try { return localStorage.getItem(key); } catch { return null; } };\nconst save = (key, value) => { try { localStorage.setItem(key, value); } catch {} };\n\nfor (const [id, name] of Object.entries(LANGUAGES)) $('language').append(new Option(name, id));\n$('language').value = saved('language') ?? (LANGUAGES[system] ? system : 'en');\n$('language').onchange = () => { save('language', $('language').value); speakers(); };\n$('voice').onchange = () => { save('voice', $('voice').value); speakers(); };\n$('speaker').onchange = () => save(speakerKey(), $('speaker').value);\n\n/** Remembered per voice and language, because nobody speaks them all. */\nconst speakerKey = () => `speaker:${$('voice').value}:${$('language').value}`;\nfunction speakers() {\n  const list = voices.find((v) => v.id === $('voice').value)?.speakers[$('language').value] ?? [];\n  $('speaker').replaceChildren(...list.map((s) => new Option(`${s.name} \xB7 ${t[s.kind]}`, s.id)));\n  const last = saved(speakerKey());\n  if (list.some((s) => s.id === last)) $('speaker').value = last;\n}\n\nlet voices = [];\nlet call = null; // the conversation in progress, see start()\nlet agent = 'away';\nlet seconds = 0;\nlet closedForGood = null;\n\n// ---- what is on the page ----\n\nfunction render() {\n  const live = !!call?.live;\n  document.body.classList.toggle('live', live);\n  $('go').textContent = call ? t.stop : t.start;\n  $('go').disabled = !!closedForGood || !voices.some((v) => !v.unavailable);\n  $('voice').disabled = $('language').disabled = $('speaker').disabled = !!call;\n  $('typed').disabled = $('send').disabled = !live;\n  const minutes = seconds ? ` \xB7 ${(seconds / 60).toFixed(1)} ${t.minutes}` : '';\n  const idle = voices.length && voices.every((v) => v.unavailable) ? t.blocked : t.idle;\n  $('state').textContent = closedForGood ?? (!call ? idle : live ? t[agent] + minutes : t.connecting);\n}\n\nlet speaking = null;\nfunction add(cls, text) {\n  $('hint')?.remove();\n  const el = document.createElement('div');\n  el.className = cls;\n  el.textContent = text;\n  const log = $('log');\n  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;\n  log.append(el);\n  if (atEnd) log.scrollTop = log.scrollHeight;\n  speaking = null;\n  return el;\n}\n\nfunction transcript(role, delta) {\n  if (speaking?.role !== role) {\n    const el = add(role, '');\n    speaking = { role, el };\n  }\n  speaking.el.textContent += delta;\n  $('log').scrollTop = $('log').scrollHeight;\n}\n\nconst tasks = new Map();\nfunction task({ id, text, state }) {\n  let el = tasks.get(id);\n  if (!el) tasks.set(id, (el = add('task', '')));\n  el.classList.toggle('done', state === 'done');\n  el.textContent = text ? `${t[state]}: ${text}` : t[state];\n}\n\n// ---- the link to the local server ----\n\nconst ws = new WebSocket(`ws://${location.host}/ws${location.search}`);\nws.binaryType = 'arraybuffer';\nconst send = (m) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));\nws.onclose = (e) => {\n  closedForGood = e.code === 4001 ? t.elsewhere : t.gone;\n  hangUp();\n};\nws.onmessage = ({ data }) => {\n  if (data instanceof ArrayBuffer) return call?.play?.(data);\n  const m = JSON.parse(data);\n  if (m.type === 'hello') {\n    voices = m.voices;\n    agent = m.agent;\n    $('voice').replaceChildren(); // \"hello\" comes again when keys are set up while the page is open\n    for (const v of voices) {\n      const o = new Option(v.unavailable ? `${v.label} (${v.unavailable})` : v.label, v.id);\n      o.disabled = !!v.unavailable;\n      $('voice').append(o);\n    }\n    const usable = (id) => voices.some((v) => v.id === id && !v.unavailable);\n    const pick = [saved('voice'), m.voice, ...voices.map((v) => v.id)].find(usable);\n    if (pick) {\n      $('voice').value = pick;\n      speakers();\n    }\n    else {\n      $('hint')?.remove();\n      add('error', [t.noVoice, ...voices.map((v) => `${v.label}: ${v.unavailable}`)].join('\\n'));\n    }\n  } else if (m.type === 'answer') call?.answer?.(m.sdp);\n  else if (m.type === 'ready') { if (call) call.live = true; }\n  else if (m.type === 'agent') agent = m.state;\n  else if (m.type === 'usage') seconds = m.seconds;\n  else if (m.type === 'transcript') transcript(m.role, m.delta);\n  else if (m.type === 'task') task(m);\n  else if (m.type === 'note') add('note', m.text);\n  else if (m.type === 'result') { if (m.details) add('details', m.details); }\n  else if (m.type === 'flush') call?.flush?.();\n  else if (m.type === 'error') add('error', m.message);\n  else if (m.type === 'ended') {\n    if (m.reason === 'idle') add('note', t.silence);\n    else if (!['closed', 'failed', 'replaced'].includes(m.reason)) add('note', `${t.lost} (${m.reason})`);\n    hangUp();\n  }\n  render();\n};\n\n// ---- calls ----\n\nasync function start() {\n  const voice = voices.find((v) => v.id === $('voice').value);\n  if (!voice || call) return;\n  const mine = (call = { live: false, close: [] });\n  seconds = 0;\n  render();\n  // Created within the click, or the browser will not let it make sound.\n  const audio = new AudioContext();\n  mine.close.push(() => audio.close());\n  try {\n    let mic;\n    try {\n      mic = await navigator.mediaDevices.getUserMedia({\n        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },\n      });\n    } catch (e) {\n      throw new Error(t.noMic + e.message);\n    }\n    mine.close.push(() => mic.getTracks().forEach((track) => track.stop()));\n    if (call !== mine) return end(mine);\n    const source = audio.createMediaStreamSource(mic);\n    meter(mine, audio, source);\n    const sdp = voice.transport === 'webrtc' ? await webrtc(mine, mic) : await pcm(mine, audio, source);\n    if (call !== mine) return end(mine);\n    send({ type: 'start', voice: voice.id, language: $('language').value, speaker: $('speaker').value, sdp });\n  } catch (e) {\n    add('error', e.message);\n    if (call === mine) hangUp();\n    else end(mine);\n  }\n}\n\nfunction end(c) {\n  for (const f of c.close.splice(0)) f();\n}\n\nfunction hangUp() {\n  const c = call;\n  call = null;\n  if (c) end(c);\n  render();\n}\n\n/** The browser and the provider talk directly; the local server only passes the handshake on. */\nasync function webrtc(mine, mic) {\n  const pc = new RTCPeerConnection();\n  mine.close.push(() => pc.close());\n  for (const track of mic.getAudioTracks()) pc.addTrack(track, mic);\n  pc.ontrack = (e) => { $('out').srcObject = new MediaStream([e.track]); };\n  mine.close.push(() => { $('out').srcObject = null; });\n  pc.createDataChannel('oai-events'); // Required by the provider. Events reach us through the server.\n  pc.onconnectionstatechange = () => {\n    if (pc.connectionState === 'failed' && call === mine) send({ type: 'stop' });\n  };\n  mine.answer = (sdp) => pc.setRemoteDescription({ type: 'answer', sdp }).catch((e) => add('error', e.message));\n  await pc.setLocalDescription(await pc.createOffer());\n  await new Promise((resolve) => {\n    if (pc.iceGatheringState === 'complete') return resolve();\n    setTimeout(resolve, 2000);\n    pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && resolve();\n  });\n  return pc.localDescription.sdp;\n}\n\n/** Audio goes through the local server in both directions. */\nasync function pcm(mine, audio, source) {\n  await audio.audioWorklet.addModule('/worklet.js');\n  const mic = new AudioWorkletNode(audio, 'mic', { numberOfOutputs: 0 });\n  mic.port.onmessage = ({ data }) => {\n    if (mine.live && ws.readyState === WebSocket.OPEN) ws.send(data);\n  };\n  source.connect(mic);\n  const speaker = new AudioWorkletNode(audio, 'speaker', { numberOfInputs: 0, outputChannelCount: [1] });\n  speaker.connect(audio.destination);\n  mine.play = (data) => speaker.port.postMessage(data, [data]);\n  mine.flush = () => speaker.port.postMessage('flush');\n}\n\n/** Shows that the microphone works. */\nfunction meter(mine, audio, source) {\n  const analyser = audio.createAnalyser();\n  analyser.fftSize = 512;\n  source.connect(analyser);\n  const samples = new Float32Array(analyser.fftSize);\n  const timer = setInterval(() => {\n    analyser.getFloatTimeDomainData(samples);\n    const loud = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);\n    $('level').style.setProperty('--loud', (1 + Math.min(loud * 8, 1)).toFixed(2));\n  }, 80);\n  mine.close.push(() => clearInterval(timer));\n}\n\n$('go').onclick = () => {\n  if (!call) return void start();\n  send({ type: 'stop' });\n  hangUp();\n};\n$('form').onsubmit = (e) => {\n  e.preventDefault();\n  const text = $('typed').value.trim();\n  if (!text) return;\n  send({ type: 'typed', text });\n  add('user', text);\n  $('typed').value = '';\n};\nrender();\n";
 
 // web/worklet.js
 var worklet_default = "// Microphone and speaker for voices that send audio through the local server.\n// On the wire: 24 kHz mono 16-bit. The audio device runs at its own rate, hence the resampling.\nconst WIRE_RATE = 24000;\nconst FRAME = 480; // 20 ms\nconst START_AFTER = WIRE_RATE * 0.06; // Buffer this much before playing, to ride out jitter.\nconst MAX_BUFFER = WIRE_RATE * 2;\n\nclass Mic extends AudioWorkletProcessor {\n  constructor() {\n    super();\n    this.step = sampleRate / WIRE_RATE;\n    this.sum = 0;\n    this.count = 0;\n    this.phase = 0;\n    this.frame = new Int16Array(FRAME);\n    this.filled = 0;\n  }\n  process([input]) {\n    const samples = input[0];\n    if (!samples) return true;\n    for (const s of samples) {\n      // Averaging is a crude low-pass filter, and good enough for speech.\n      this.sum += s;\n      this.count++;\n      this.phase++;\n      while (this.phase >= this.step) {\n        this.phase -= this.step;\n        const v = this.count ? this.sum / this.count : s;\n        this.sum = this.count = 0;\n        this.frame[this.filled++] = Math.max(-1, Math.min(1, v)) * 32767;\n        if (this.filled === FRAME) {\n          this.port.postMessage(this.frame.slice().buffer);\n          this.filled = 0;\n        }\n      }\n    }\n    return true;\n  }\n}\n\nclass Speaker extends AudioWorkletProcessor {\n  constructor() {\n    super();\n    this.step = WIRE_RATE / sampleRate;\n    this.buffer = new Float32Array(MAX_BUFFER);\n    this.read = 0; // fractional position\n    this.size = 0;\n    this.playing = false;\n    this.port.onmessage = ({ data }) => {\n      if (data === 'flush') {\n        this.size = 0;\n        this.playing = false;\n        return;\n      }\n      const pcm = new Int16Array(data);\n      const start = Math.floor(this.read);\n      for (const v of pcm) {\n        if (this.size >= MAX_BUFFER - 2) break;\n        this.buffer[(start + this.size++) % MAX_BUFFER] = v / 32768;\n      }\n    };\n  }\n  process(_inputs, [output]) {\n    if (!this.playing && this.size >= START_AFTER) this.playing = true;\n    const channel = output[0];\n    for (let i = 0; i < channel.length; i++) {\n      if (!this.playing || this.size < 2) {\n        this.playing = false;\n        channel[i] = 0;\n        continue;\n      }\n      const at = Math.floor(this.read);\n      const t = this.read - at;\n      const a = this.buffer[at % MAX_BUFFER];\n      const b = this.buffer[(at + 1) % MAX_BUFFER];\n      channel[i] = a + (b - a) * t;\n      const next = this.read + this.step;\n      this.size -= Math.floor(next) - at;\n      this.read = next % MAX_BUFFER;\n    }\n    for (let c = 1; c < output.length; c++) output[c].set(channel);\n    return true;\n  }\n}\n\nregisterProcessor('mic', Mic);\nregisterProcessor('speaker', Speaker);\n";
@@ -43207,11 +43256,14 @@ var FishDialogue = class {
       if (at < 0) this.history.push(run.message, ...results);
       else this.history.splice(at + 1, 0, ...results);
       if (!run.spoke) {
-        await turn([], [
-          { ...run.message, content: null },
-          ...results,
-          { role: "system", content: "Acknowledge in a few words, without promising a result." }
-        ]);
+        await turn(
+          [],
+          [
+            { ...run.message, content: null },
+            ...results,
+            { role: "system", content: "Acknowledge in a few words, without promising a result." }
+          ]
+        );
       }
     }
     if (run.spoke) this.utter(run, "", true);
@@ -43396,6 +43448,90 @@ var FishSocket = class {
   }
 };
 
+// src/text.ts
+function estimateTokens(text) {
+  let n = 0;
+  for (const ch of text) n += ch.codePointAt(0) < 11904 ? 0.34 : 1.2;
+  return Math.ceil(n);
+}
+function splitForSpeech(text, maxTokens = 400) {
+  const out = [];
+  let cur = "";
+  const push = () => {
+    if (cur.trim()) out.push(cur.trim());
+    cur = "";
+  };
+  for (const sentence of text.match(/[^。．.!?！？\n]*[。．.!?！？\n]+|[^。．.!?！？\n]+$/g) ?? []) {
+    if (estimateTokens(cur + sentence) > maxTokens) push();
+    if (estimateTokens(sentence) <= maxTokens) {
+      cur += sentence;
+      continue;
+    }
+    for (const ch of sentence) {
+      if (estimateTokens(cur + ch) > maxTokens) push();
+      cur += ch;
+    }
+  }
+  push();
+  return out;
+}
+async function reason(res) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text).error?.message ?? text.slice(0, 300);
+  } catch {
+    return text.slice(0, 300);
+  }
+}
+
+// src/voices/llm.ts
+function chatCompletions(config3) {
+  return async ({ messages, tools, signal, onText }) => {
+    const res = await fetch(`${config3.llmBaseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config3.llmKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: config3.llmModel,
+        messages,
+        stream: true,
+        ...tools ? { tools } : {},
+        ...config3.llmEffort ? { reasoning_effort: config3.llmEffort } : {}
+      }),
+      signal
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(
+        `${config3.llmModel} at ${new URL(config3.llmBaseUrl).host}, which writes the words for this voice, failed (HTTP ${res.status}): ${await reason(res)}`
+      );
+    }
+    const calls = [];
+    for await (const data of sse(res.body)) {
+      if (data === "[DONE]") break;
+      const delta = JSON.parse(data).choices?.[0]?.delta;
+      if (delta?.content) onText(delta.content);
+      for (const part of delta?.tool_calls ?? []) {
+        const at = part.index ?? 0;
+        calls[at] ??= { id: "", type: "function", function: { name: "", arguments: "" } };
+        const call = calls[at];
+        if (part.id) call.id = part.id;
+        if (part.function?.name) call.function.name = part.function.name;
+        call.function.arguments += part.function?.arguments ?? "";
+      }
+    }
+    return calls.filter(Boolean);
+  };
+}
+async function* sse(body) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop();
+    for (const line of lines) if (line.startsWith("data:")) yield line.slice(5).trim();
+  }
+}
+
 // src/voices/speakers.ts
 var list = (table) => Object.fromEntries(
   Object.entries(table).map(([language, rows]) => [language, rows.map(([id, name, kind]) => ({ id, name, kind }))])
@@ -43484,92 +43620,6 @@ var GPT_LIVE_SPEAKERS = list({
 function pickSpeaker(speakers, language, chosen, configured) {
   const own2 = speakers[language] ?? [];
   return own2.find((s) => s.id === chosen)?.id ?? configured ?? own2[0]?.id;
-}
-
-// src/text.ts
-function estimateTokens(text) {
-  let n = 0;
-  for (const ch of text) n += ch.codePointAt(0) < 11904 ? 0.34 : 1.2;
-  return Math.ceil(n);
-}
-function splitForSpeech(text, maxTokens = 400) {
-  const out = [];
-  let cur = "";
-  const push = () => {
-    if (cur.trim()) out.push(cur.trim());
-    cur = "";
-  };
-  for (const sentence of text.match(/[^。．.!?！？\n]*[。．.!?！？\n]+|[^。．.!?！？\n]+$/g) ?? []) {
-    if (estimateTokens(cur + sentence) > maxTokens) push();
-    if (estimateTokens(sentence) <= maxTokens) {
-      cur += sentence;
-      continue;
-    }
-    for (const ch of sentence) {
-      if (estimateTokens(cur + ch) > maxTokens) push();
-      cur += ch;
-    }
-  }
-  push();
-  return out;
-}
-async function reason(res) {
-  const text = await res.text();
-  try {
-    return JSON.parse(text).error?.message ?? text.slice(0, 300);
-  } catch {
-    return text.slice(0, 300);
-  }
-}
-
-// src/voices/llm.ts
-function chatCompletions(config3) {
-  return async ({ messages, tools, signal, onText }) => {
-    const res = await fetch(`${config3.llmBaseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${config3.llmKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: config3.llmModel,
-        messages,
-        stream: true,
-        ...tools ? { tools } : {},
-        ...config3.llmEffort ? { reasoning_effort: config3.llmEffort } : {}
-      }),
-      signal
-    });
-    if (!res.ok || !res.body) {
-      throw new Error(
-        `${config3.llmModel} at ${new URL(config3.llmBaseUrl).host}, which writes the words for this voice, failed (HTTP ${res.status}): ${await reason(res)}`
-      );
-    }
-    const calls = [];
-    for await (const data of sse(res.body)) {
-      if (data === "[DONE]") break;
-      const delta = JSON.parse(data).choices?.[0]?.delta;
-      if (delta?.content) onText(delta.content);
-      for (const part of delta?.tool_calls ?? []) {
-        const call = calls[part.index ?? 0] ??= {
-          id: "",
-          type: "function",
-          function: { name: "", arguments: "" }
-        };
-        if (part.id) call.id = part.id;
-        if (part.function?.name) call.function.name = part.function.name;
-        call.function.arguments += part.function?.arguments ?? "";
-      }
-    }
-    return calls.filter(Boolean);
-  };
-}
-async function* sse(body) {
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for await (const chunk of body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop();
-    for (const line of lines) if (line.startsWith("data:")) yield line.slice(5).trim();
-  }
 }
 
 // src/voices/fish-live.ts
@@ -43682,9 +43732,10 @@ var FishLiveSession = class {
       this.events,
       this.options.language
     );
-    if (!this.options.history.length) this.dialogue.greet(
-      `${greeting(this.options.language)} Nothing has been asked yet, so there is nothing to hand over: write the greeting and nothing else.`
-    );
+    if (!this.options.history.length)
+      this.dialogue.greet(
+        `${greeting(this.options.language)} Nothing has been asked yet, so there is nothing to hand over: write the greeting and nothing else.`
+      );
   }
   async lost(code, detail) {
     this.events.flush();
@@ -43933,52 +43984,6 @@ ${handoffRules("Delegate to the backend")}
 While the backend works, acknowledge in a few words and then stay quiet, or keep chatting if the user does.${earlier(history)}`;
 }
 
-// package.json
-var package_default = {
-  name: "talk2agent",
-  version: "0.1.2",
-  description: "Talk to the coding agent you already have open. Swap the voice, swap the agent.",
-  type: "module",
-  license: "MIT",
-  bin: {
-    talk2agent: "dist/server.mjs"
-  },
-  files: [
-    "dist",
-    "skills",
-    ".claude-plugin",
-    ".mcp.json"
-  ],
-  engines: {
-    node: ">=20"
-  },
-  scripts: {
-    build: "node scripts/build.mjs",
-    typecheck: "tsc --noEmit",
-    test: "vitest run",
-    check: "npm run typecheck && npm test && npm run build"
-  },
-  keywords: [
-    "claude-code",
-    "claude-code-plugin",
-    "voice",
-    "mcp",
-    "gpt-live",
-    "fish-audio"
-  ],
-  devDependencies: {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "@msgpack/msgpack": "^3.1.3",
-    "@types/node": "^26.6.12",
-    "@types/ws": "^8.18.2",
-    esbuild: "^0.28.2",
-    typescript: "^7.0.2",
-    vitest: "^5.1.2",
-    ws: "^8.23.3",
-    zod: "^4.6.7"
-  }
-};
-
 // src/main.ts
 var voicesOf = (c) => [gptLive(c), fishLive(c)];
 var server;
@@ -44008,7 +44013,11 @@ var mcp = mcpServer(
     // Every session with the plugin runs this program. Until somebody talks, it does nothing.
     async open() {
       if (!server) {
-        const s = new TalkServer(hub, () => voices, () => config2.defaultVoice);
+        const s = new TalkServer(
+          hub,
+          () => voices,
+          () => config2.defaultVoice
+        );
         await s.listen(config2.port);
         server = s;
       }
