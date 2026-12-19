@@ -1,6 +1,11 @@
 # talk2agent
 
-**Talk to the coding agent you already have open.** Swap the voice, swap the agent.
+**A speech-to-speech model + Claude Code.** Talk, out loud, to the session you already have open.
+
+```
+you  ⇄  realtime voice model (GPT-Live, Fish Audio Live)  ⇄  talk2agent  ⇄  your Claude Code session
+        does the talking                                     MCP           does the thinking and the work
+```
 
 [日本語](README.ja.md)
 
@@ -31,6 +36,17 @@ Then, in any session:
 ```
 
 A page opens. Press **Start talking**. Headphones help if your speakers are loud.
+
+You do not have to remember the command. Asking in your own words works too: "let's talk", "start voice", "t2a 起動して". To end, say goodbye, press **Hang up**, or type `/t2a:stop`.
+
+| To | Do this |
+|---|---|
+| Start talking | `/t2a:talk`, or ask for it in your own words |
+| Pause | Press **Hang up**. Claude keeps waiting; press **Start talking** to go on. |
+| Stop | Say goodbye, or `/t2a:stop` |
+| Change voice, language, speaker or pace | The selectors at the top of the page. Pace can be changed during a call. |
+| Give an exact name, path or link | Type it in the box at the bottom of the page |
+| Get a new version | Update the plugin in `/plugin`, then restart Claude Code |
 
 ## Voices
 
@@ -122,6 +138,8 @@ claude --plugin-dir .      # try your copy
 ```
 
 `dist/` is committed because plugins are installed straight from the repository. Run `npm run build` before you commit.
+
+After a change, the running session still has the old server. Hang up, run `npm run build`, then in Claude Code open `/mcp` and reconnect `plugin:t2a:voice`, and ask Claude to start talking again. `/reload-plugins` reloads the skill and the hook, but not the running server. Each call is logged to `~/.local/state/talk2agent/talk.log` (events and timings, never what was said).
 
 ## License
 

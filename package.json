@@ -1,7 +1,7 @@
 {
   "name": "talk2agent",
-  "version": "0.1.7",
-  "description": "Talk to the coding agent you already have open. Swap the voice, swap the agent.",
+  "version": "0.1.8",
+  "description": "A speech-to-speech model + Claude Code. Talk, out loud, to the session you already have open.",
   "type": "module",
   "license": "MIT",
   "bin": {
