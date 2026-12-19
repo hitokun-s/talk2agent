@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import type { Config } from '../config.js';
-import { earlier, handoffRules, persona } from '../prompt.js';
+import { earlier, greeting, handoffRules, persona } from '../prompt.js';
 import { reason, splitForSpeech } from '../text.js';
 import { GPT_LIVE_SPEAKERS, pickSpeaker } from './speakers.js';
 import type { ConnectOptions, Voice, VoiceEvents, VoiceSession } from './types.js';
@@ -55,6 +55,18 @@ async function connect(
       session: {
         model: config.gptLiveModel,
         instructions: instructions(options),
+        // Coming back to a conversation, the voice carries on where it stopped instead.
+        ...(options.history.length
+          ? {}
+          : {
+              input: [
+                {
+                  type: 'message',
+                  role: 'developer',
+                  content: [{ type: 'input_text', text: greeting(options.language) }],
+                },
+              ],
+            }),
         delegation: { type: 'client' },
         ...(voice ? { audio: { output: { voice } } } : {}),
       },

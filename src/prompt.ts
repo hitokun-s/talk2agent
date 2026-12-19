@@ -41,6 +41,11 @@ When you hand over, say only a few words, such as that you are having a look. Do
 The agent can do several things at once and can change or stop what it is doing. Hand over new requests right away, even while earlier work is running; never ask the user to wait for it.`;
 }
 
+/** Said to the voice when a call starts, so that it speaks first. Not used when the user comes back. */
+export function greeting(language: string): string {
+  return `The call has just connected. Greet the user now in ${languageName(language)}, in one short sentence, and ask what they would like done. Then pause and listen.`;
+}
+
 export function earlier(history: Line[]): string {
   if (!history.length) return '';
   const lines = history.map((l) => `${l.role === 'user' ? 'User' : 'You'}: ${l.text.trim()}`).join('\n');

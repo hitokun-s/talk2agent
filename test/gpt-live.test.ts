@@ -24,7 +24,7 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-async function connect(language = 'en') {
+async function connect(language = 'en', history: { role: 'user' | 'assistant'; text: string }[] = []) {
   const sockets: FakeSocket[] = [];
   const bodies: any[] = [];
   const headers: any[] = [];
@@ -44,7 +44,7 @@ async function connect(language = 'en') {
     ready: vi.fn(), transcript: vi.fn(), task: vi.fn(), usage: vi.fn(), error: vi.fn(),
     closed: vi.fn(), audio: vi.fn(), flush: vi.fn(),
   } satisfies VoiceEvents;
-  const session = await voice.connect({ language, history: [], sdp: 'OFFER' }, events);
+  const session = await voice.connect({ language, history, sdp: 'OFFER' }, events);
   return { session, events, sockets, bodies, headers };
 }
 
@@ -63,6 +63,16 @@ describe('GPT-Live', () => {
     });
     expect(bodies[0].session.instructions).toContain('Speak Japanese');
     expect(headers[0][0]).toBe('wss://api.openai.com/v1/live/sessions/live_1/attach');
+  });
+
+  it('asks for a greeting on a new call, but not when the user comes back', async () => {
+    const fresh = await connect('ja');
+    expect(fresh.bodies[0].session.input).toEqual([
+      { type: 'message', role: 'developer', content: [{ type: 'input_text', text: expect.stringMatching(/Greet the user now in Japanese/) }] },
+    ]);
+    const back = await connect('ja', [{ role: 'user', text: 'テストを流して' }]);
+    expect(back.bodies[0].session.input).toBeUndefined();
+    expect(back.bodies[0].session.instructions).toContain('without greeting them again');
   });
 
   it('merges delegations that arrive together and answers through the last', async () => {

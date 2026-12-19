@@ -1,5 +1,5 @@
 import type { Config } from '../config.js';
-import { earlier, handoffRules, persona } from '../prompt.js';
+import { earlier, greeting, handoffRules, persona } from '../prompt.js';
 import { FishDialogue } from './fish-dialogue.js';
 import { FishSocket, type FishEvent, type FishSocketOptions } from './fish-socket.js';
 import { FISH_SPEAKERS, pickSpeaker } from './speakers.js';
@@ -133,6 +133,9 @@ class FishLiveSession implements VoiceSession {
       this.events,
       this.options.language,
     );
+    if (!this.options.history.length) this.dialogue.greet(
+        `${greeting(this.options.language)} Nothing has been asked yet, so there is nothing to hand over: write the greeting and nothing else.`,
+      );
   }
 
   private async lost(code: number, detail: string) {

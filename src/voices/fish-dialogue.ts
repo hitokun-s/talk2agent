@@ -84,6 +84,13 @@ export class FishDialogue {
     this.remember({ role: 'system', content: `[Progress, not to be announced] ${text}` });
   }
 
+  /** Fish only speaks text it is given, so the first words have to be written like any other. */
+  greet(instruction: string) {
+    if (this.stopped || this.current || this.eager || this.userTalking) return;
+    this.remember({ role: 'system', content: instruction });
+    this.current = this.answer(undefined, undefined, []);
+  }
+
   speak(text: string) {
     this.inbox.push(text);
     this.pump();

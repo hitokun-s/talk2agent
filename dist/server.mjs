@@ -42953,6 +42953,9 @@ When you hand over, say only a few words, such as that you are having a look. Do
 
 The agent can do several things at once and can change or stop what it is doing. Hand over new requests right away, even while earlier work is running; never ask the user to wait for it.`;
 }
+function greeting(language) {
+  return `The call has just connected. Greet the user now in ${languageName(language)}, in one short sentence, and ask what they would like done. Then pause and listen.`;
+}
 function earlier(history) {
   if (!history.length) return "";
   const lines = history.map((l) => `${l.role === "user" ? "User" : "You"}: ${l.text.trim()}`).join("\n");
@@ -43010,6 +43013,12 @@ var FishDialogue = class {
   stopped = false;
   note(text) {
     this.remember({ role: "system", content: `[Progress, not to be announced] ${text}` });
+  }
+  /** Fish only speaks text it is given, so the first words have to be written like any other. */
+  greet(instruction) {
+    if (this.stopped || this.current || this.eager || this.userTalking) return;
+    this.remember({ role: "system", content: instruction });
+    this.current = this.answer(void 0, void 0, []);
   }
   speak(text) {
     this.inbox.push(text);
@@ -43673,6 +43682,9 @@ var FishLiveSession = class {
       this.events,
       this.options.language
     );
+    if (!this.options.history.length) this.dialogue.greet(
+      `${greeting(this.options.language)} Nothing has been asked yet, so there is nothing to hand over: write the greeting and nothing else.`
+    );
   }
   async lost(code, detail) {
     this.events.flush();
@@ -43762,6 +43774,16 @@ async function connect(config3, deps, options, events) {
       session: {
         model: config3.gptLiveModel,
         instructions: instructions2(options),
+        // Coming back to a conversation, the voice carries on where it stopped instead.
+        ...options.history.length ? {} : {
+          input: [
+            {
+              type: "message",
+              role: "developer",
+              content: [{ type: "input_text", text: greeting(options.language) }]
+            }
+          ]
+        },
         delegation: { type: "client" },
         ...voice ? { audio: { output: { voice } } } : {}
       },
@@ -43914,7 +43936,7 @@ While the backend works, acknowledge in a few words and then stay quiet, or keep
 // package.json
 var package_default = {
   name: "talk2agent",
-  version: "0.1.1",
+  version: "0.1.2",
   description: "Talk to the coding agent you already have open. Swap the voice, swap the agent.",
   type: "module",
   license: "MIT",

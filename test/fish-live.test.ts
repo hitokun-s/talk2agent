@@ -6,7 +6,7 @@ import { loadConfig } from '../src/config.js';
 import { fishLive } from '../src/voices/fish-live.js';
 import { FISH_SPEAKERS } from '../src/voices/speakers.js';
 import type { Llm, ToolCall, Turn } from '../src/voices/llm.js';
-import type { VoiceEvents, VoiceSession } from '../src/voices/types.js';
+import type { Line, VoiceEvents, VoiceSession } from '../src/voices/types.js';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ask = (request: string): ToolCall => ({
@@ -70,13 +70,17 @@ describe('Fish Audio Live', () => {
       ready: vi.fn(), transcript: vi.fn(), task: vi.fn(), usage: vi.fn(), error: vi.fn(),
       closed: vi.fn(), audio: vi.fn(), flush: vi.fn(),
     };
+    // Most tests join a conversation that is under way, so that no greeting gets in their way.
+    session = await connect([{ role: 'user', text: 'さっきの続き' }]);
+  });
+  const connect = (history: Line[]) => {
     const port = (fish.server.address() as AddressInfo).port;
     const voice = fishLive(loadConfig({ FISH_AUDIO_API_KEY: 'f', OPENAI_API_KEY: 'o' }), {
       llm,
       open: (_url, headers) => new WebSocket(`ws://127.0.0.1:${port}`, { headers }),
     });
-    session = await voice.connect({ language: 'ja', history: [] }, events as unknown as VoiceEvents);
-  });
+    return voice.connect({ language: 'ja', history }, events as unknown as VoiceEvents);
+  };
   afterEach(() => {
     session.close();
     fish.server.close();
@@ -176,6 +180,19 @@ describe('Fish Audio Live', () => {
     await wait(50);
     expect(llm.mock.calls[1]![0].messages.at(-1)!.content).toMatch(/^Está bom\.\n\[.*Portuguese.*Answer in Japanese/);
     expect(events.transcript).toHaveBeenCalledWith('user', 'Está bom. ');
+  });
+
+  it('speaks first on a new call, without handing anything over', async () => {
+    session.close();
+    fish.frames.length = 0;
+    script(say('こんにちは。何をしましょうか。'));
+    session = await connect([]);
+    await wait(50);
+    expect(fish.replies.at(-1)).toMatchObject({ text: 'こんにちは。何をしましょうか。', last: true });
+    const turn = llm.mock.calls.at(-1)![0];
+    expect(turn.messages.at(-1)).toMatchObject({ role: 'system', content: expect.stringMatching(/Greet the user now in Japanese/) });
+    expect(turn.tools).toBeUndefined();
+    expect(events.task).not.toHaveBeenCalled();
   });
 
   it('survives a failing model', async () => {
