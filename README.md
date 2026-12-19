@@ -35,7 +35,9 @@ Then, in any session:
 /t2a:talk
 ```
 
-A page opens. Press **Start talking**. Headphones help if your speakers are loud.
+The call page opens automatically in your browser. Press **Start talking** and allow microphone access if prompted. You can now talk to Claude Code. Headphones help if your speakers are loud.
+
+If you’re using SSH, forward the port shown in the URL Claude Code gives you, then open that URL in your local browser.
 
 You do not have to remember the command. Asking in your own words works too: "let's talk", "start voice", "t2a 起動して". To end, say goodbye, press **Hang up**, or type `/t2a:stop`.
 
