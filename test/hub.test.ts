@@ -184,6 +184,18 @@ describe('Hub', () => {
     expect(f.state.closed).toBe(0);
   });
 
+  it('comes back from a content-filter cut without the passage that tripped it', async () => {
+    const f = fakeVoice();
+    await hub.start(f.voice, { language: 'en' });
+    f.state.events.transcript('user', 'Read the opening.');
+    f.state.events.transcript('assistant', 'Have you ever stood on a tall');
+    f.state.events.closed('content');
+    expect(hub.connected).toBe(false);
+    await hub.start(f.voice, { language: 'en' });
+    expect(f.state.history).toEqual([{ role: 'user', text: 'Read the opening.' }]);
+    expect(f.said.at(-1)).toMatch(/content filter/);
+  });
+
   it('ignores events from a conversation that is over', async () => {
     const f = fakeVoice();
     await hub.start(f.voice, { language: 'en' });

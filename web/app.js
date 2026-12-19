@@ -28,6 +28,7 @@ const TEXT = {
     noMic: 'The microphone is not available: ',
     silence: 'Hung up after a long silence.',
     lost: 'The connection was lost.',
+    filtered: 'The voice provider’s content filter stopped that passage. The text is shown above. Calling back…',
     minutes: 'min',
   },
   ja: {
@@ -59,6 +60,7 @@ const TEXT = {
     noMic: 'マイクを使えません: ',
     silence: 'しばらく会話がなかったので、通話を終えました。',
     lost: '接続が切れました。',
+    filtered: '声の提供元の内容フィルターが、いまの読み上げを止めました。文章は上に表示されています。かけ直します…',
     minutes: '分',
   },
 };
@@ -125,6 +127,7 @@ function speakers() {
 }
 
 let voices = [];
+let lastRedial = 0;
 let call = null; // the conversation in progress, see start()
 let agent = 'away';
 let seconds = 0;
@@ -230,8 +233,14 @@ ws.onmessage = ({ data }) => {
   else if (m.type === 'error') add('error', m.message);
   else if (m.type === 'ended') {
     if (m.reason === 'idle') add('note', t.silence);
+    else if (m.reason === 'content') add('note', t.filtered);
     else if (!['closed', 'failed', 'replaced'].includes(m.reason)) add('note', `${t.lost} (${m.reason})`);
     hangUp();
+    // The provider's filter cut the call, not the user: call back, but not in a loop.
+    if (m.reason === 'content' && Date.now() - lastRedial > 60_000) {
+      lastRedial = Date.now();
+      setTimeout(() => !call && start(), 500);
+    }
   }
   render();
 };

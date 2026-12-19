@@ -90,6 +90,20 @@ export class Hub {
     return this.state;
   }
 
+  /**
+   * The provider's content filter cut the call while the voice was speaking. The page calls back
+   * by itself. Forget what was being said, so that the next call does not trip on it again, and
+   * have the voice explain what happened.
+   */
+  private filtered() {
+    for (let i = this.lines.length - 1; i >= 0 && this.lines[i]!.role === 'assistant'; i--) this.lines.pop();
+    this.handedOver = Math.min(this.handedOver, this.lines.length);
+    this.speaking = {};
+    this.undelivered.push(
+      "The call was cut off because the voice provider's content filter stopped the passage you were reading aloud. Tell the user that in one sentence, say that the text is on the page for them to read, and do not read or quote that passage again. Then ask what they want next.",
+    );
+  }
+
   /** The user moved the pace setting during a call: tell the voice, without reconnecting. */
   setPace(pace: Pace) {
     const session = this.session;
@@ -147,6 +161,7 @@ export class Hub {
       closed: live((reason) => {
         log('voice.closed', { reason, heard_chars: said.user, said_chars: said.assistant });
         said = { user: 0, assistant: 0 };
+        if (reason === 'content') this.filtered();
         this.session = undefined;
         this.epoch++;
         this.onEvent({ type: 'ended', reason });
