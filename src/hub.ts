@@ -6,10 +6,11 @@ export interface Task {
   /** What to do, when the voice (or the keyboard) put it into words. */
   request?: string;
   source: 'voice' | 'typed';
-  /** What was said since the previous task, oldest first. Comes from speech recognition. */
+  /**
+   * The end of what was said since the previous task, oldest first. Comes from speech recognition.
+   * Nothing older: the agent remembers its own side of the conversation.
+   */
   conversation: Line[];
-  /** The few lines before that, for context. */
-  before: Line[];
 }
 
 /** Why a wait ended without a task. */
@@ -20,7 +21,7 @@ export type AgentState = 'away' | 'listening' | 'working';
 
 export type HubEvent =
   | { type: 'ready' }
-  | { type: 'transcript'; role: Line['role']; delta: string }
+  | { type: 'transcript'; role: Line['role']; delta: string; line: number }
   | { type: 'task'; id: string; text: string; state: 'sent' | 'taken' | 'done' }
   | { type: 'note'; text: string }
   | { type: 'result'; text: string; details?: string }
@@ -30,9 +31,15 @@ export type HubEvent =
   | { type: 'ended'; reason: string }
   | { type: 'flush' };
 
-const BEFORE_LINES = 6;
-const RESUME_LINES = 12;
+const RESUME_LINES = 6;
+/** Coming back within this time continues the conversation; later it is a new one, with a greeting. */
+const RESUME_WITHIN_MS = 2 * 60_000;
 const MAX_LINES = 400;
+/** A speaker who goes on within this time is still in the same sentence, whatever the other one said meanwhile. */
+const SAME_LINE_MS = 2000;
+/** What one task may carry to the agent. A long chat before a request must not flood the agent's context. */
+const TASK_LINES = 12;
+const TASK_LINE_CHARS = 600;
 /** The agent is between two calls for a moment; do not report it as gone right away. */
 const AWAY_AFTER_MS = 5000;
 
@@ -48,6 +55,9 @@ export class Hub {
   /** Counts conversations, so that a late event from an old one is ignored. */
   private epoch = 0;
   private lines: Line[] = [];
+  /** The line each speaker is on, and when they last added to it. */
+  private speaking: Partial<Record<Line['role'], { line: Line; id: number; at: number }>> = {};
+  private lineIds = 0;
   private handedOver = 0;
   private readonly queue: Task[] = [];
   private readonly open = new Map<string, Task>();
@@ -88,7 +98,10 @@ export class Hub {
         if (epoch === this.epoch) f(...a);
       };
     };
-    const history = this.lines.slice(-RESUME_LINES).map((l) => ({ ...l }));
+    // Work that is still running, or a result that waits, belongs to the old conversation however long ago it was.
+    const pending = this.queue.length || this.open.size || this.undelivered.length;
+    const resumes = pending || Date.now() - this.lastActivity < RESUME_WITHIN_MS;
+    const history = resumes ? this.lines.slice(-RESUME_LINES).map((l) => ({ ...l })) : [];
     let isReady = false;
     const onReady = () => {
       if (!this.session || !isReady) return;
@@ -160,27 +173,41 @@ export class Hub {
 
   private heard(role: Line['role'], delta: string) {
     this.lastActivity = Date.now();
-    const last = this.lines.at(-1);
-    // Text that follows a handover starts a new line, so that it goes with the next task.
-    if (last?.role === role && this.lines.length > this.handedOver) last.text += delta;
-    else this.lines.push({ role, text: delta });
+    const now = Date.now();
+    let on = this.speaking[role];
+    const at = on ? this.lines.indexOf(on.line) : -1;
+    // People talk over each other: a "mm-hm" in the middle must not cut a sentence in two. Text
+    // that follows a handover still starts a new line, so that it goes with the next task.
+    const same = on && at >= this.handedOver && (at === this.lines.length - 1 || now - on.at < SAME_LINE_MS);
+    if (on && same) {
+      on.line.text += delta;
+      on.at = now;
+    } else {
+      on = { line: { role, text: delta }, id: ++this.lineIds, at: now };
+      this.speaking[role] = on;
+      this.lines.push(on.line);
+    }
     if (this.lines.length > MAX_LINES) {
       const cut = this.lines.length - MAX_LINES;
       this.lines.splice(0, cut);
       this.handedOver = Math.max(0, this.handedOver - cut);
     }
-    this.onEvent({ type: 'transcript', role, delta });
+    this.onEvent({ type: 'transcript', role, delta, line: on.id });
   }
 
   private add(id: string, source: Task['source'], request?: string) {
     this.lastActivity = Date.now();
-    const copy = (lines: Line[]) => lines.map((l) => ({ ...l, text: l.text.trim() }));
+    const copy = (lines: Line[]) =>
+      lines
+        .map((l) => ({ ...l, text: l.text.trim() }))
+        .filter((l) => l.text)
+        .slice(-TASK_LINES)
+        .map((l) => (l.text.length > TASK_LINE_CHARS ? { ...l, text: `${l.text.slice(0, TASK_LINE_CHARS)}…` } : l));
     const task: Task = {
       id,
       source,
       ...(request ? { request } : {}),
       conversation: copy(this.lines.slice(this.handedOver)),
-      before: copy(this.lines.slice(Math.max(0, this.handedOver - BEFORE_LINES), this.handedOver)),
     };
     this.handedOver = this.lines.length;
     this.queue.push(task);

@@ -49,13 +49,65 @@ describe('Hub', () => {
     f.state.events.transcript('user', 'Run the ');
     f.state.events.transcript('user', 'tests');
     f.state.events.task('a');
-    expect(await next).toMatchObject({ id: 'a', conversation: [{ role: 'user', text: 'Run the tests' }], before: [] });
+    expect(await next).toMatchObject({ id: 'a', conversation: [{ role: 'user', text: 'Run the tests' }] });
     expect(hub.agent).toBe('working');
     expect(hub.reply('a', 'All green')).toBe(true);
     expect(f.said).toEqual(['All green']);
   });
 
-  it('gives each task only the new lines, and the old ones as context', async () => {
+  it('keeps a sentence whole when the other side talks over it', async () => {
+    const f = fakeVoice();
+    const lines: number[] = [];
+    hub.onEvent = (e) => e.type === 'transcript' && lines.push(e.line);
+    await hub.start(f.voice, { language: 'ja' });
+    // What GPT-Live really sends while it says "mm-hm" under the user's words.
+    for (const [role, delta] of [
+      ['user', 'もしもし、聞こ'],
+      ['assistant', 'はい'],
+      ['user', 'え'],
+      ['assistant', '、聞'],
+      ['user', 'ます?'],
+      ['assistant', 'こえてますよ。'],
+    ] as const) {
+      f.state.events.transcript(role, delta);
+    }
+    f.state.events.task('a');
+    expect(hub.drain()[0]!.conversation).toEqual([
+      { role: 'user', text: 'もしもし、聞こえます?' },
+      { role: 'assistant', text: 'はい、聞こえてますよ。' },
+    ]);
+    // The page puts each piece into the right bubble.
+    expect(lines).toEqual([1, 2, 1, 2, 1, 2]);
+  });
+
+  it('starts a new line when a speaker comes back after a pause', async () => {
+    vi.useFakeTimers();
+    const f = fakeVoice();
+    await hub.start(f.voice, { language: 'en' });
+    f.state.events.transcript('user', 'One.');
+    f.state.events.transcript('assistant', 'Sure.');
+    vi.advanceTimersByTime(5000);
+    f.state.events.transcript('user', 'Two.');
+    f.state.events.task('a');
+    expect(hub.drain()[0]!.conversation.map((l) => l.text)).toEqual(['One.', 'Sure.', 'Two.']);
+  });
+
+  it('hands over only the end of a very long chat', async () => {
+    vi.useFakeTimers();
+    const f = fakeVoice();
+    await hub.start(f.voice, { language: 'en' });
+    for (let i = 0; i < 100; i++) {
+      f.state.events.transcript(i % 2 ? 'assistant' : 'user', `line ${i} ${'x'.repeat(i === 99 ? 2000 : 0)}`);
+      vi.advanceTimersByTime(5000);
+    }
+    f.state.events.task('a');
+    const { conversation } = hub.drain()[0]!;
+    expect(conversation).toHaveLength(12);
+    expect(conversation[0]!.text).toBe('line 88');
+    expect(conversation.at(-1)!.text).toHaveLength(601);
+  });
+
+  it('gives each task only the new lines', async () => {
     const f = fakeVoice();
     await hub.start(f.voice, { language: 'en' });
     f.state.events.transcript('user', 'first');
@@ -65,7 +117,6 @@ describe('Hub', () => {
     const [a, b] = hub.drain();
     expect(a!.conversation.map((l) => l.text)).toEqual(['first']);
     expect(b!.conversation.map((l) => l.text)).toEqual(['second']);
-    expect(b!.before.map((l) => l.text)).toEqual(['first']);
     expect(hub.unanswered()).toEqual(['a', 'b']);
   });
 
@@ -108,6 +159,21 @@ describe('Hub', () => {
     await hub.start(again.voice, { language: 'en' });
     expect(again.said).toEqual(['Built']);
     expect(again.state.history).toEqual([{ role: 'user', text: 'build it' }]);
+  });
+
+  it('starts afresh, with a greeting, when the user comes back much later', async () => {
+    vi.useFakeTimers();
+    const f = fakeVoice();
+    await hub.start(f.voice, { language: 'en' });
+    f.state.events.transcript('user', 'hello');
+    hub.stop();
+    vi.advanceTimersByTime(60_000);
+    await hub.start(f.voice, { language: 'en' });
+    expect(f.state.history).toEqual([{ role: 'user', text: 'hello' }]);
+    hub.stop();
+    vi.advanceTimersByTime(10 * 60_000);
+    await hub.start(f.voice, { language: 'en' });
+    expect(f.state.history).toEqual([]);
   });
 
   it('ignores events from a conversation that is over', async () => {

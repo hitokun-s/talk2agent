@@ -131,7 +131,9 @@ function render() {
   $('state').textContent = closedForGood ?? (!call ? idle : live ? t[agent] + minutes : t.connecting);
 }
 
-let speaking = null;
+/** How much stays on the page. An hour of talking must not slow the tab down. */
+const MAX_SHOWN = 120;
+const spoken = new Map();
 function add(cls, text) {
   $('hint')?.remove();
   const el = document.createElement('div');
@@ -140,26 +142,31 @@ function add(cls, text) {
   const log = $('log');
   const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.append(el);
+  while (log.childElementCount > MAX_SHOWN) log.firstElementChild.remove();
   if (atEnd) log.scrollTop = log.scrollHeight;
-  speaking = null;
   return el;
 }
 
-function transcript(role, delta) {
-  if (speaking?.role !== role) {
-    const el = add(role, '');
-    speaking = { role, el };
+function transcript(role, delta, line) {
+  let el = spoken.get(line);
+  if (!el?.isConnected) {
+    el = add(role, '');
+    spoken.set(line, el);
+    // Lines that scrolled off the top are gone for good.
+    for (const [id, old] of spoken) if (!old.isConnected) spoken.delete(id);
   }
-  speaking.el.textContent += delta;
+  el.textContent += delta;
   $('log').scrollTop = $('log').scrollHeight;
 }
 
 const tasks = new Map();
 function task({ id, text, state }) {
   let el = tasks.get(id);
-  if (!el) {
+  // A task whose line has scrolled off is shown again when it changes, so that its end is seen.
+  if (!el?.isConnected) {
     el = add('task', '');
     tasks.set(id, el);
+    for (const [key, old] of tasks) if (!old.isConnected) tasks.delete(key);
   }
   el.classList.toggle('done', state === 'done');
   el.textContent = text ? `${t[state]}: ${text}` : t[state];
@@ -200,7 +207,7 @@ ws.onmessage = ({ data }) => {
     if (call) call.live = true;
   } else if (m.type === 'agent') agent = m.state;
   else if (m.type === 'usage') seconds = m.seconds;
-  else if (m.type === 'transcript') transcript(m.role, m.delta);
+  else if (m.type === 'transcript') transcript(m.role, m.delta, m.line);
   else if (m.type === 'task') task(m);
   else if (m.type === 'note') add('note', m.text);
   else if (m.type === 'result') {

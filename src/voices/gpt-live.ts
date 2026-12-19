@@ -91,6 +91,7 @@ class GptLiveSession implements VoiceSession {
   private timer?: NodeJS.Timeout;
   private attempts = 0;
   private started = false;
+  private closing = false;
   private over = false;
 
   constructor(
@@ -113,6 +114,7 @@ class GptLiveSession implements VoiceSession {
 
   close() {
     if (this.over) return;
+    this.closing = true;
     this.send({ type: 'session.close' });
     // OpenAI answers with session.closed; do not wait for it forever.
     setTimeout(() => this.finish('closed'), 3000).unref();
@@ -221,6 +223,8 @@ class GptLiveSession implements VoiceSession {
   private finish(why: string) {
     if (this.over) return;
     this.over = true;
+    // Hanging up closes the browser's side first, which OpenAI reports as a lost connection.
+    if (this.closing) why = 'closed';
     log('gpt-live.finished', { why, events: this.events_seen });
     clearTimeout(this.timer);
     this.ws?.close();

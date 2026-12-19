@@ -214,7 +214,6 @@ function show(task: Task) {
     source: task.source,
     ...(task.request ? { request: task.request } : {}),
     said_since_last_task: task.conversation.map((l) => `${l.role === 'user' ? 'User' : 'Voice'}: ${l.text}`),
-    said_before_that: task.before.map((l) => `${l.role === 'user' ? 'User' : 'Voice'}: ${l.text}`),
   };
 }
 
