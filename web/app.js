@@ -8,7 +8,7 @@ const TEXT = {
     gone: 'The terminal session has ended. You can close this page.',
     elsewhere: 'This conversation was opened in another tab.',
     sent: 'Waiting for the agent', taken: 'Agent is on it', done: 'Done',
-    noVoice: 'No voice can be used yet, because the API keys are missing. Set them with /plugin configure t2a, or set OPENAI_API_KEY or FISH_API_KEY in the shell. Then restart Claude Code.',
+    noVoice: 'No voice can be used yet, because the API keys are missing. Ask the agent in the terminal to set them up: it can take them from a .env file of your project.',
     blocked: 'API key missing',
     noMic: 'The microphone is not available: ', silence: 'Hung up after a long silence.',
     lost: 'The connection was lost.', minutes: 'min',
@@ -22,7 +22,7 @@ const TEXT = {
     gone: 'ターミナルのセッションが終わりました。このページは閉じてかまいません。',
     elsewhere: 'この会話は別のタブで開かれました。',
     sent: 'エージェントの手が空くのを待っています', taken: 'エージェントが対応中', done: '完了',
-    noVoice: 'API キーがないため、まだ話せません。ターミナルで /plugin configure t2a を実行してキーを入れるか、シェルで OPENAI_API_KEY か FISH_API_KEY を設定してから、Claude Code を起動し直してください。',
+    noVoice: 'API キーがないため、まだ話せません。ターミナルのエージェントに設定を頼んでください。プロジェクトの .env から読むこともできます。',
     blocked: 'API キー未設定',
     noMic: 'マイクを使えません: ', silence: 'しばらく会話がなかったので、通話を終えました。',
     lost: '接続が切れました。', minutes: '分',
@@ -124,6 +124,7 @@ ws.onmessage = ({ data }) => {
   if (m.type === 'hello') {
     voices = m.voices;
     agent = m.agent;
+    $('voice').replaceChildren(); // "hello" comes again when keys are set up while the page is open
     for (const v of voices) {
       const o = new Option(v.unavailable ? `${v.label} (${v.unavailable})` : v.label, v.id);
       o.disabled = !!v.unavailable;
@@ -136,7 +137,7 @@ ws.onmessage = ({ data }) => {
       speakers();
     }
     else {
-      $('hint').remove();
+      $('hint')?.remove();
       add('error', [t.noVoice, ...voices.map((v) => `${v.label}: ${v.unavailable}`)].join('\n'));
     }
   } else if (m.type === 'answer') call?.answer?.(m.sdp);

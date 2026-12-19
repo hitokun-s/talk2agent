@@ -1,6 +1,6 @@
 {
   "name": "t2a",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Talk to the Claude Code session you already have open, by voice. GPT-Live or Fish Audio Live holds the conversation; Claude Code does the work.",
   "author": { "name": "hitokun-s", "url": "https://github.com/hitokun-s" },
   "repository": "https://github.com/hitokun-s/talk2agent",

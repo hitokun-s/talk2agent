@@ -20,7 +20,7 @@ You need Claude Code, Node.js 20 or later, and an API key for at least one voice
 /plugin install t2a@talk2agent
 ```
 
-Claude Code asks for the keys. You can leave them empty and set `OPENAI_API_KEY` or `FISH_API_KEY` in your shell instead.
+Claude Code asks for the keys. You can leave them empty: set `OPENAI_API_KEY` or `FISH_API_KEY` in your shell instead, or just start talking. If no key is set, Claude looks for one in a `.env` file of your project, asks whether to use it, and carries on without a restart.
 
 Then, in any session:
 

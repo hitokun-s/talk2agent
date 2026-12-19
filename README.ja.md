@@ -20,7 +20,7 @@ Claude Code、Node.js 20 以上、どちらかの声の API キーが必要で�
 /plugin install t2a@talk2agent
 ```
 
-キーを聞かれます。空欄のままにして、シェルの `OPENAI_API_KEY` や `FISH_API_KEY` を使うこともできます。
+キーを聞かれます。空欄のままにして、シェルの `OPENAI_API_KEY` や `FISH_API_KEY` を使うこともできます。どこにも設定がなければ、話し始めるときに Claude がプロジェクトの `.env` からキーを探し、使ってよいかを確かめて、起動し直さずに続けます。
 
 あとは、どのセッションでも次のように打ちます。
 

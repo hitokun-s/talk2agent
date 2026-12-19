@@ -1,6 +1,9 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
@@ -75,6 +78,40 @@ describe('the built plugin', () => {
     expect(out.hookSpecificOutput.additionalContext).toContain('stop that');
     expect(await call('talk_hook', { event: 'PostToolBatch' })).toEqual({});
     ws.close();
+  });
+
+  it('takes a key from a .env file the agent names, without a restart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 't2a-'));
+    const bare = new Client({ name: 'test', version: '0' });
+    await bare.connect(
+      new StdioClientTransport({
+        command: 'node',
+        args: ['dist/server.mjs'],
+        env: { PATH: process.env.PATH!, T2A_OPEN_BROWSER: '0', T2A_PORT: '18990', T2A_ENV_FILE: join(dir, 'missing') },
+      }),
+    );
+    const start = async (args = {}) => {
+      const r = (await bare.callTool({ name: 'talk_start', arguments: args })) as { content: { text: string }[] };
+      return JSON.parse(r.content[0]!.text);
+    };
+    try {
+      // A broken T2A_ENV_FILE is reported, and does not keep the program from starting.
+      expect(await start()).toMatchObject({ status: 'not configured', reason: expect.stringContaining('cannot read') });
+      writeFileSync(join(dir, 'missing'), '');
+      const none = await start();
+      expect(none).toMatchObject({ status: 'not configured', reason: expect.stringContaining('needs an OpenAI API key') });
+      expect(none.key_names).toContain('OPENAI_API_KEY');
+      expect(await start({ env_file: join(dir, 'nope') })).toMatchObject({ status: 'not configured', reason: expect.stringContaining('ENOENT') });
+      writeFileSync(join(dir, '.env'), 'export OPENAI_API_KEY="from-file"\n');
+      const ok = await start({ env_file: join(dir, '.env') });
+      expect(ok).toMatchObject({ opened: false, keys_from: join(dir, '.env') });
+      expect(JSON.stringify(ok)).not.toContain('from-file');
+      // The file is remembered for the session.
+      expect(await start()).toMatchObject({ keys_from: join(dir, '.env') });
+    } finally {
+      await bare.close();
+      rmSync(dir, { recursive: true });
+    }
   });
 
   it('ends the wait when asked to', async () => {

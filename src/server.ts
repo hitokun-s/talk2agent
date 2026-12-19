@@ -26,8 +26,9 @@ export class TalkServer {
 
   constructor(
     private readonly hub: Hub,
-    private readonly voices: Voice[],
-    private readonly defaultVoice?: string,
+    /** Asked each time, because keys can be set up while the page is open. */
+    private readonly voices: () => Voice[],
+    private readonly defaultVoice: () => string | undefined,
   ) {
     this.http = createServer((req, res) => {
       const asset = ASSETS[new URL(req.url ?? '/', 'http://localhost').pathname];
@@ -119,11 +120,16 @@ export class TalkServer {
       // Closing the tab hangs up. Otherwise the provider would keep charging.
       this.hub.stop();
     });
+    this.hello();
+  }
+
+  /** Tells the page which voices there are. Sent again when that changes. */
+  hello() {
     this.send({
       type: 'hello',
       agent: this.hub.agent,
-      voice: this.defaultVoice,
-      voices: this.voices.map((v) => ({
+      voice: this.defaultVoice(),
+      voices: this.voices().map((v) => ({
         id: v.id,
         label: v.label,
         transport: v.transport,
@@ -148,7 +154,7 @@ export class TalkServer {
     }
     if (m.type !== 'start') return;
     try {
-      const voice = this.voices.find((v) => v.id === m.voice);
+      const voice = this.voices().find((v) => v.id === m.voice);
       if (!voice) throw new Error('Unknown voice');
       const why = voice.unavailable();
       if (why) throw new Error(`${voice.label} ${why}`);

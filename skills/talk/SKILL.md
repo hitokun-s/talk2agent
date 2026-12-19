@@ -14,6 +14,7 @@ If the user wrote `stop` ($ARGUMENTS), call `talk_stop` and finish.
 ## Loop
 
 1. If the `talk_*` tools are deferred, load all five with ToolSearch first. Call `talk_start` once. Tell the user in one line that the page is open and to press **Start talking**, or give them the URL if it could not be opened.
+   If it answers `not configured`, an API key is missing: do what `next` says. In short, look for a `.env` in the project that has one of the key names (names only, never a value), ask the user whether to use it, and call `talk_start` again with `env_file`. Then carry on here.
 2. Call `talk_next`. It waits until the user asks for something. It may move to the background; that is expected. End your turn then, and carry on when its result arrives. Do not poll, and do not call it again while one is waiting.
 3. Do what was asked, or start it in a fork (below).
 4. Call `talk_reply` with the `task_id` for every task, even when the answer is "that did not work" or a question back. `still_open` in a result lists tasks you have not answered; cancelled ones need an answer too.

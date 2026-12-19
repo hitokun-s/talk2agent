@@ -1,6 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { resolve } from 'node:path';
 import { z } from 'zod';
 import { hookOutput } from './hook.js';
+import { KEY_NAMES } from './config.js';
 import type { Hub, Task } from './hub.js';
 
 /** What the tools need from the rest of the program. */
@@ -8,8 +10,13 @@ export interface Talk {
   hub: Hub;
   /** Starts the page if needed. `opened` is false when the user has to open `url` themselves. */
   open(): Promise<{ url: string; opened: boolean }>;
-  /** Why no voice can be used, or null when at least one can. */
-  blocked(): string | null;
+  /**
+   * Reads the keys again, also from `envFile` if given. Returns why no voice can be used, or null
+   * when at least one can.
+   */
+  blocked(envFile?: string): string | null;
+  /** The `.env` file in use, if the agent gave one. */
+  envFile(): string | undefined;
   stop(): void;
 }
 
@@ -18,6 +25,14 @@ const AFTER_WAIT = {
   replaced: 'A newer talk_next call is already waiting. Do nothing.',
   stopped: 'The voice conversation was ended. Do not call talk_next again.',
 };
+
+const NOT_CONFIGURED = [
+  'Do not call talk_next yet. Tell the user in one line which key is missing.',
+  'Then look in the project for a .env or .env.local file that sets one of key_names. Look at the names only: never read out, print or repeat a value.',
+  'If you find one, ask the user whether to use it, naming the file and the key. After a yes, call talk_start again with env_file. This needs no restart, and lasts for this session.',
+  'If there is none, say which key they need and where it can go: in a .env file (then call talk_start again with env_file), or in /plugin configure t2a or the shell (then Claude Code has to be restarted).',
+  'Never ask for a key in the chat.',
+].join(' ');
 
 /** Keeps clients that drop silent calls from dropping this one. */
 const KEEPALIVE_MS = 60_000;
@@ -38,22 +53,31 @@ export function mcpServer(talk: Talk, version: string): McpServer {
     {
       title: 'Open the voice page',
       description:
-        'Opens the page where the user talks. Call it once, when the user wants to talk, and then call talk_next.',
-      inputSchema: {},
+        'Opens the page where the user talks. Call it once, when the user wants to talk, and then call talk_next. If it answers "not configured", follow `next` and call it again.',
+      inputSchema: {
+        env_file: z
+          .string()
+          .optional()
+          .describe(
+            'Absolute path of a .env file to take API keys from. Only after talk_start said keys are missing and the user agreed to this file.',
+          ),
+      },
     },
-    async () => {
-      const blocked = talk.blocked();
+    async ({ env_file }) => {
+      const blocked = talk.blocked(env_file ? resolve(env_file) : undefined);
       if (blocked) {
         return result({
           status: 'not configured',
           reason: blocked,
-          next: 'Tell the user why, and that they can enter the keys with /plugin configure t2a, or set OPENAI_API_KEY or FISH_API_KEY in the shell, and then restart Claude Code. Do not ask for a key in the chat. Do not call talk_next.',
+          key_names: KEY_NAMES,
+          next: NOT_CONFIGURED,
         });
       }
       const { url, opened } = await talk.open();
       return result({
         url,
         opened,
+        ...(talk.envFile() ? { keys_from: talk.envFile() } : {}),
         next: opened
           ? 'Tell the user the page is open and to press Start. Then call talk_next.'
           : 'Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port). Then call talk_next.',

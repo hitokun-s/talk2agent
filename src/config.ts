@@ -21,8 +21,18 @@ export interface Config {
 
 const OPENAI_BASE = 'https://api.openai.com/v1';
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const file = value(env.T2A_ENV_FILE) ? parseEnvFile(readFileSync(env.T2A_ENV_FILE!, 'utf8')) : {};
+/** The names a key can have, in the environment or in a `.env` file. */
+export const KEY_NAMES = ['OPENAI_API_KEY', 'FISH_API_KEY', 'FISH_AUDIO_API_KEY', 'T2A_LLM_API_KEY'];
+
+/**
+ * The environment wins over files. `envFile` is a file the user agreed to after Claude Code had
+ * started, so it wins over `T2A_ENV_FILE`. Throws when a file cannot be read.
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile?: string): Config {
+  const file = {
+    ...(value(env.T2A_ENV_FILE) ? readEnvFile(env.T2A_ENV_FILE!) : {}),
+    ...(envFile ? readEnvFile(envFile) : {}),
+  };
   const get = (...names: string[]) => {
     for (const n of names) {
       const v = value(env[n]) ?? value(file[n]);
@@ -62,6 +72,14 @@ function value(v: string | undefined): string | undefined {
 function number(v: string | undefined, fallback: number): number {
   const n = Number(v);
   return v && Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+function readEnvFile(path: string): Record<string, string> {
+  try {
+    return parseEnvFile(readFileSync(path, 'utf8'));
+  } catch (e) {
+    throw new Error(`cannot read ${path} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`);
+  }
 }
 
 function parseEnvFile(text: string): Record<string, string> {
