@@ -373,6 +373,8 @@ async function pcm(mine, audio, source) {
   source.connect(mic);
   const speaker = new AudioWorkletNode(audio, 'speaker', { numberOfInputs: 0, outputChannelCount: [1] });
   speaker.connect(audio.destination);
+  // Gaps and overflows in what was played: a crackling voice shows up here.
+  speaker.port.onmessage = ({ data }) => send({ type: 'log', event: 'speaker', data });
   mine.play = (data) => speaker.port.postMessage(data, [data]);
   mine.flush = () => speaker.port.postMessage('flush');
 }
