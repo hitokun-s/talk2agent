@@ -25,7 +25,7 @@ With Claude Code and Node.js 20 or later installed, run these commands in Claude
 
 You can also start with `/t2a:talk`.
 
-![The call page in the browser](docs/screenshot.png)
+![Sample call where the user interrupts a meeting summary to request Spanish and put decisions first](docs/screenshot.png)
 
 ## During a call
 
