@@ -25,7 +25,7 @@ Claude Code と Node.js 20 以上を用意し、Claude Code でプラグイン�
 
 コマンドで始める場合は `/t2a:talk` も使えます。
 
-![ブラウザの通話画面](docs/screenshot.ja.png)
+![会話例。会議メモの要約中に話をさえぎって英語に変更し、決定事項を冒頭に載せるよう頼む](docs/screenshot.ja.png)
 
 ## 通話中の操作
 
