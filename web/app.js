@@ -8,20 +8,22 @@ const TEXT = {
     f: 'female',
     m: 'male',
     start: 'Start talking',
-    stop: 'Hang up',
+    stop: 'Pause',
+    finish: 'End voice mode',
+    steer: 'Interrupt for queued requests',
     permission: 'Review the permission request in Claude Code. Voice cannot approve it.',
     mute: 'Mute mic',
     unmute: 'Unmute mic',
     muted: 'Mic muted',
     send: 'Send',
     placeholder: 'Type names, paths or links here',
-    hint: 'Press “Start talking” and ask for anything you would type in the terminal. Work that takes a while goes on while you chat.',
+    hint: 'Press “Start talking” to talk to Claude Code. You can keep talking while it works.',
     connecting: 'Connecting…',
     idle: 'Not connected',
     listening: 'Agent is ready',
     working: 'Agent is working',
-    away: 'Agent is not listening. Run /t2a:talk in the terminal.',
-    gone: 'The terminal session has ended. You can close this page.',
+    away: 'Ask Claude Code to start voice mode or run /t2a:talk.',
+    gone: 'Voice mode has ended. You can close this page.',
     elsewhere: 'This conversation was opened in another tab.',
     sent: 'Waiting for the agent',
     taken: 'Agent is on it',
@@ -44,20 +46,22 @@ const TEXT = {
     f: '女性',
     m: '男性',
     start: '話し始める',
-    stop: '通話を終える',
+    stop: '一時停止',
+    finish: '通話を終える',
+    steer: '割り込む',
     permission: 'Claude Code の画面で権限を確認してください。声では許可できません。',
     mute: 'ミュート',
     unmute: 'ミュート解除',
     muted: 'ミュート中',
     send: '送る',
     placeholder: '名前・パス・リンクなどはここに入力',
-    hint: '「話し始める」を押して、ターミナルに打つのと同じことを声で頼んでください。時間のかかる作業の間も、会話を続けられます。',
+    hint: '「話し始める」を押して、Claude Code に声で頼んでみましょう。作業中も会話を続けられます。',
     connecting: 'つないでいます…',
     idle: '未接続',
     listening: 'エージェントは待機中',
     working: 'エージェントが作業中',
-    away: 'エージェントが待機していません。ターミナルで /t2a:talk を実行してください。',
-    gone: 'ターミナルのセッションが終わりました。このページは閉じてかまいません。',
+    away: 'Claude Code に「声で話そう」と頼むか、/t2a:talk を実行してください。',
+    gone: '音声での待ち受けが終わりました。このページは閉じてかまいません。',
     elsewhere: 'この会話は別のタブで開かれました。',
     sent: 'エージェントの手が空くのを待っています',
     taken: 'エージェントが対応中',
@@ -139,6 +143,7 @@ let lastRedial = 0;
 let redialTimer;
 // Keep the user's choice through redials, including while waiting for microphone permission.
 let muted = false;
+let steerToken;
 let call = null; // the conversation in progress, see start()
 let agent = 'away';
 let seconds = 0;
@@ -151,6 +156,8 @@ function render() {
   document.body.classList.toggle('live', live);
   document.body.classList.toggle('muted', muted);
   $('mute').textContent = muted ? t.unmute : t.mute;
+  $('finish').disabled = !!closedForGood || ws.readyState !== WebSocket.OPEN;
+  $('steer').hidden = !live || !steerToken;
   $('mute').disabled = !!closedForGood;
   $('go').textContent = call ? t.stop : t.start;
   $('go').disabled = !!closedForGood || !voices.some((v) => !v.unavailable);
@@ -217,7 +224,6 @@ ws.onmessage = ({ data }) => {
   if (data instanceof ArrayBuffer) return call?.play?.(data);
   const m = JSON.parse(data);
   if (m.type === 'hello') {
-    reportMic();
     voices = m.voices;
     agent = m.agent;
     $('voice').replaceChildren(); // "hello" comes again when keys are set up while the page is open
@@ -235,8 +241,9 @@ ws.onmessage = ({ data }) => {
       $('hint')?.remove();
       add('error', [t.noVoice, ...voices.map((v) => `${v.label}: ${v.unavailable}`)].join('\n'));
     }
-  } else if (m.type === 'set_mute') {
-    if (m.version === micVersion && typeof m.muted === 'boolean') setMuted(m.muted);
+  } else if (m.type === 'steer') {
+    steerToken = call?.live ? m.token : null;
+    $('steer').textContent = `${t.steer} (${m.queued})`;
   } else if (m.type === 'permission') add('note', t.permission);
   else if (m.type === 'answer') call?.answer?.(m.sdp);
   else if (m.type === 'ready') {
@@ -335,6 +342,7 @@ function end(c) {
 }
 
 function hangUp() {
+  steerToken = null;
   clearTimeout(redialTimer);
   const c = call;
   call = null;
@@ -429,15 +437,20 @@ function meter(mine, audio, source) {
   mine.close.push(() => clearInterval(timer));
 }
 
-let micVersion;
-function reportMic() {
-  micVersion = crypto.randomUUID();
-  send({ type: 'mic_state', muted, version: micVersion });
-}
+$('steer').onclick = () => {
+  if (!steerToken || !call?.live) return;
+  send({ type: 'steer', token: steerToken });
+  steerToken = null;
+  render();
+};
+$('finish').onclick = () => {
+  send({ type: 'end' });
+  closedForGood = t.gone;
+  hangUp();
+};
 function setMuted(value) {
   muted = value;
   for (const track of call?.tracks ?? []) track.enabled = !muted;
-  reportMic();
   render();
 }
 $('mute').onclick = () => setMuted(!muted);

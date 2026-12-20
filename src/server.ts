@@ -31,6 +31,7 @@ export class TalkServer {
     /** Asked each time, because keys can be set up while the page is open. */
     private readonly voices: () => Voice[],
     private readonly defaultVoice: () => string | undefined,
+    private readonly endVoice: () => void,
   ) {
     this.http = createServer((req, res) => {
       const asset = ASSETS[new URL(req.url ?? '/', 'http://localhost').pathname];
@@ -54,22 +55,39 @@ export class TalkServer {
       }
       this.sockets.handleUpgrade(req, socket, head, (ws) => this.serve(ws));
     });
-    hub.onEvent = (e) => this.send(e);
+    hub.onEvent = (e) => {
+      if (e.type === 'ended') this.offer = undefined;
+      this.send(e);
+    };
     hub.onAudio = (pcm) => {
       // A stalled tab must not pile up speech in memory.
       if (this.client && this.client.bufferedAmount < 1 << 20) this.client.send(pcm);
     };
   }
 
-  private micVersion?: string;
-  private muted = false;
+  private offer?: { turn: string; revision: number; token: string; requested: boolean; expires: number };
 
-  // The browser owns the microphone. Only advertise a change once the page confirms it.
-  consoleState(mute?: boolean, version?: string) {
-    if (this.client && this.micVersion && version === this.micVersion && mute !== undefined) {
-      this.send({ type: 'set_mute', muted: mute, version });
+  // Never interrupt a different turn or a changed queue, even after a delayed click.
+  pollSteer(turn: string) {
+    const { queued, revision } = this.hub.backlog;
+    const now = Date.now();
+    const offer = this.offer;
+    if (!this.client || !turn || !queued || this.hub.steering) {
+      if (offer) this.send({ type: 'steer', token: null });
+      this.offer = undefined;
+    } else if (offer && offer.turn === turn && offer.revision === revision && offer.expires > now) {
+      if (offer.requested) {
+        this.offer = undefined;
+        this.send({ type: 'steer', token: null });
+        return this.hub.steer(revision);
+      }
+      offer.expires = now + 4000;
+    } else {
+      const token = randomBytes(16).toString('hex');
+      this.offer = { turn, revision, token, requested: false, expires: now + 4000 };
+      this.send({ type: 'steer', token, queued });
     }
-    return { page: this.pageOpen, muted: this.muted, version: this.micVersion };
+    return false;
   }
 
   get pageOpen() {
@@ -100,6 +118,7 @@ export class TalkServer {
 
   close() {
     this.client?.terminate();
+    this.client = undefined;
     this.http.close();
   }
 
@@ -117,8 +136,7 @@ export class TalkServer {
     // One page at a time: two microphones would talk over each other.
     const old = this.client;
     this.client = ws;
-    this.micVersion = undefined;
-    this.muted = false;
+    this.offer = undefined;
     log('page.open', { replaced: !!old });
     if (old) {
       this.hub.stop('replaced');
@@ -133,6 +151,7 @@ export class TalkServer {
     ws.on('close', () => {
       if (this.client !== ws) return;
       log('page.closed');
+      this.offer = undefined;
       this.client = undefined;
       // Closing the tab hangs up. Otherwise the provider would keep charging.
       this.hub.stop();
@@ -169,13 +188,14 @@ export class TalkServer {
       log(`page.${String(m.event).slice(0, 40)}`, { data: JSON.stringify(m.data ?? null).slice(0, 400) });
       return;
     }
-    if (m.type === 'mic_state' && typeof m.muted === 'boolean' && typeof m.version === 'string') {
-      this.muted = m.muted;
-      this.micVersion = m.version.slice(0, 64);
+    if (m.type === 'end') return this.endVoice();
+    if (m.type === 'steer') {
+      if (this.offer && this.offer.token === m.token) this.offer.requested = true;
       return;
     }
     if (m.type === 'stop') {
       log('page.stop');
+      this.offer = undefined;
       return this.hub.stop();
     }
     if (m.type === 'typed') {

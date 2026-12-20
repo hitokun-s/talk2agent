@@ -18,7 +18,8 @@ export interface Talk {
   blocked(envFile?: string): string | null;
   /** The `.env` file in use, if the agent gave one. */
   envFile(): string | undefined;
-  consoleState(mute?: boolean, version?: string): { page: boolean; muted: boolean; version?: string } | undefined;
+  active(): boolean;
+  pollSteer(turn: string): boolean;
   stop(): void;
 }
 
@@ -104,6 +105,7 @@ export function mcpServer(talk: Talk, version: string): McpServer {
       },
     },
     async ({ timeout_s }, extra) => {
+      if (!talk.active()) return result({ status: 'stopped', next: AFTER_WAIT.stopped });
       const signal = AbortSignal.any([extra.signal, AbortSignal.timeout((timeout_s ?? 28_000) * 1000)]);
       const token = extra._meta?.progressToken;
       let ticks = 0;
@@ -173,7 +175,11 @@ export function mcpServer(talk: Talk, version: string): McpServer {
         ...(hub.unanswered().length ? { still_open: hub.unanswered() } : {}),
         ...(heard ? {} : { note: 'The user has hung up. They will hear this when they start talking again.' }),
         ...news(),
-        ...(hub.awaited ? {} : { next: 'Handle new_tasks, if any. Then call talk_next.' }),
+        ...(!talk.active()
+          ? { next: AFTER_WAIT.stopped }
+          : hub.awaited
+            ? {}
+            : { next: 'Handle new_tasks, if any. Then call talk_next.' }),
       });
     },
   );
@@ -191,22 +197,14 @@ export function mcpServer(talk: Talk, version: string): McpServer {
     },
   );
 
-  // Only the Claude Code controls can request a mic change. Never expose it as a model tool.
+  // Only the host can offer interruption. The browser must explicitly accept.
   server.registerTool(
-    'talk_console',
+    'talk_steer',
     {
       _meta: { ui: { visibility: ['app'] } },
-      inputSchema: {
-        muted: z.boolean().optional(),
-        version: z.string().optional(),
-        steer: z.number().int().optional(),
-      },
+      inputSchema: { turn: z.string() },
     },
-    async ({ muted, version, steer }) => {
-      const state = talk.consoleState(muted, version);
-      const reserved = steer !== undefined && !!state && hub.steer(steer);
-      return result({ active: !!state, connected: hub.connected, ...hub.backlog, ...state, reserved });
-    },
+    async ({ turn }) => result({ active: talk.active(), reserved: talk.pollSteer(turn) }),
   );
 
   server.registerTool(

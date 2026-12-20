@@ -89,25 +89,22 @@ it('mutes during permission, silences queued frames and keeps typing available',
   expect(send).not.toHaveBeenCalled();
 });
 
-it('acknowledges console mic changes and rejects stale unmute after a local click', async () => {
-  const { elements, receive, send, track } = page();
+it('offers an explicit interrupt while live and can end voice mode while paused', async () => {
+  const { elements, receive, send } = page();
   elements.go.onclick();
   await vi.advanceTimersByTimeAsync(0);
-  const latest = () =>
-    send.mock.calls
-      .map(([v]) => JSON.parse(v))
-      .filter((v) => v.type === 'mic_state')
-      .at(-1);
-  receive({ type: 'set_mute', muted: true, version: latest().version });
-  expect(track.enabled).toBe(false);
-  const old = latest();
-  expect(old.muted).toBe(true);
-  elements.mute.onclick();
-  elements.mute.onclick();
-  receive({ type: 'set_mute', muted: false, version: old.version });
-  expect(track.enabled).toBe(false);
-  receive({ type: 'set_mute', muted: false, version: latest().version });
-  expect(track.enabled).toBe(true);
+  receive({ type: 'ready' });
+  expect(elements.steer.hidden).toBe(true);
+  receive({ type: 'steer', token: 'offer', queued: 1 });
+  expect(elements.steer.hidden).toBe(false);
+  elements.steer.onclick();
+  expect(send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'steer', token: 'offer' }));
+  expect(elements.steer.hidden).toBe(true);
+  elements.go.onclick();
+  expect(send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'stop' }));
+  elements.finish.onclick();
+  expect(send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'end' }));
+  expect(elements.go.disabled).toBe(true);
 });
 
 it('keeps the mic muted when the provider triggers a redial', async () => {

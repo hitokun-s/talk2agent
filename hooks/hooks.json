@@ -1,5 +1,5 @@
 {
-  "modules": ["./register.tsx"],
+  "modules": ["./register.ts"],
   "description": "Passes on what the user says while Claude is working, and keeps Claude listening between tasks.",
   "hooks": {
     "PostToolBatch": [

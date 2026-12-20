@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 const dir = mkdtempSync(join(tmpdir(), 't2a-controls-'));
 try {
-  for (const path of ['.claude-plugin/plugin.json', 'hooks', 'types', 'mod-tests']) {
+  for (const path of ['.claude-plugin/plugin.json', 'hooks', 'mod-tests']) {
     cpSync(path, join(dir, path), { recursive: true });
   }
   execFileSync('claude', ['plugin', 'test', dir], { stdio: 'inherit' });
