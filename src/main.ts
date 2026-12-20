@@ -40,6 +40,13 @@ function configure(file?: string): string | null {
   return null;
 }
 
+function stop() {
+  hub.stop();
+  hub.release();
+  server?.close();
+  server = undefined;
+}
+
 const mcp = mcpServer(
   {
     hub,
@@ -50,6 +57,7 @@ const mcp = mcpServer(
           hub,
           () => voices,
           () => config.defaultVoice,
+          stop,
         );
         await s.listen(config.port);
         server = s;
@@ -64,13 +72,9 @@ const mcp = mcpServer(
       return why.includes(null) ? null : voices.map((v, i) => `${v.label} ${why[i]}`).join('; ');
     },
     envFile: () => envFile,
-    consoleState: (mute, version) => server?.consoleState(mute, version),
-    stop() {
-      hub.stop();
-      hub.release();
-      server?.close();
-      server = undefined;
-    },
+    active: () => !!server,
+    pollSteer: (turn) => server?.pollSteer(turn) ?? false,
+    stop,
   },
   pkg.version,
 );

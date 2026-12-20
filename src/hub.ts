@@ -80,7 +80,7 @@ export class Hub {
     this.idleTimer.unref();
   }
 
-  // Only a counter crosses the console boundary. Speech stays in the usual task flow.
+  // Only a counter crosses the browser boundary. Speech stays in the usual task flow.
   get backlog() {
     return { queued: this.queue.length, revision: this.serial };
   }
@@ -97,8 +97,12 @@ export class Hub {
   // request meant for its replacement. A failed or disconnected UI cannot lock it up.
   private steerUntil = 0;
 
+  get steering() {
+    return Date.now() < this.steerUntil;
+  }
+
   steer(revision: number) {
-    if (!this.queue.length || this.serial !== revision || this.steerUntil > Date.now()) return false;
+    if (!this.queue.length || this.serial !== revision || this.steering) return false;
     this.steerUntil = Date.now() + 5000;
     return true;
   }
@@ -299,7 +303,7 @@ export class Hub {
 
   /** Requests that came in while the agent was busy. Taking them makes them the agent's. */
   drain(): Task[] {
-    if (Date.now() < this.steerUntil) return [];
+    if (this.steering) return [];
     const tasks: Task[] = [];
     for (let t = this.take(); t; t = this.take()) tasks.push(t);
     return tasks;

@@ -54,7 +54,7 @@ describe('the built plugin', () => {
       'talk_progress',
       'talk_reply',
       'talk_stop',
-      'talk_console',
+      'talk_steer',
       'talk_hook',
     ]);
   });
@@ -80,24 +80,6 @@ describe('the built plugin', () => {
     const written = readFileSync(log, 'utf8');
     expect(written).toContain('"event":"page.open"');
     expect(written).not.toContain(url.searchParams.get('t')!);
-  });
-
-  it('limits console state to the app and waits for the active browser to confirm mute', async () => {
-    const tool = (await client.listTools()).tools.find((t) => t.name === 'talk_console');
-    expect(tool?._meta?.ui).toEqual({ visibility: ['app'] });
-    const [ws] = await open(`/ws${url.search}`);
-    try {
-      ws.send(JSON.stringify({ type: 'mic_state', muted: false, version: 'first' }));
-      await vi.waitFor(async () => expect(await call('talk_console')).toMatchObject({ version: 'first' }));
-      const message = new Promise((resolve) => ws.once('message', (m: Buffer) => resolve(JSON.parse(String(m)))));
-      expect(await call('talk_console', { muted: true, version: 'first' })).toMatchObject({ muted: false });
-      expect(await message).toEqual({ type: 'set_mute', muted: true, version: 'first' });
-      ws.send(JSON.stringify({ type: 'mic_state', muted: true, version: 'second' }));
-      await vi.waitFor(async () => expect(await call('talk_console')).toMatchObject({ muted: true }));
-      expect(await call('talk_hook', { event: 'PermissionRequest' })).toEqual({});
-    } finally {
-      ws.close();
-    }
   });
 
   it('carries a request from the page to the agent', async () => {
@@ -168,6 +150,48 @@ describe('the built plugin', () => {
       await bare.close();
       rmSync(dir, { recursive: true });
     }
+  });
+
+  it('requires a fresh click for the current turn and queue', async () => {
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'talk_steer');
+    expect(tool?._meta?.ui).toEqual({ visibility: ['app'] });
+    const [ws] = await open(`/ws${url.search}`);
+    const offers: string[] = [];
+    ws.on('message', (raw: Buffer) => {
+      const m = JSON.parse(String(raw));
+      if (m.type === 'steer' && m.token) offers.push(m.token);
+    });
+    const poll = (turn: string) => call('talk_steer', { turn });
+    const click = (token: string) => ws.send(JSON.stringify({ type: 'steer', token }));
+    try {
+      expect(await call('talk_hook', { event: 'PermissionRequest' })).toEqual({});
+      ws.send(JSON.stringify({ type: 'typed', text: 'new' }));
+      await vi.waitFor(async () => {
+        await poll('one');
+        expect(offers).toHaveLength(1);
+      });
+      click(offers[0]!);
+      expect(await poll('two')).toMatchObject({ reserved: false });
+      await vi.waitFor(() => expect(offers).toHaveLength(2));
+      click(offers[0]!);
+      expect(await poll('two')).toMatchObject({ reserved: false });
+      click(offers[1]!);
+      await vi.waitFor(async () => expect(await poll('two')).toMatchObject({ reserved: true }));
+      expect(await poll('two')).toMatchObject({ reserved: false });
+      expect(await call('talk_hook', { event: 'Stop' })).toEqual({});
+      expect(await call('talk_next')).toMatchObject({ task: { request: 'new' } });
+    } finally {
+      ws.close();
+    }
+  });
+
+  it('ends pending and subsequent waits from the browser until restarted', async () => {
+    const [ws] = await open(`/ws${url.search}`);
+    const next = call('talk_next');
+    ws.send(JSON.stringify({ type: 'end' }));
+    expect(await next).toMatchObject({ status: 'stopped' });
+    expect(await call('talk_next', { timeout_s: 1 })).toMatchObject({ status: 'stopped' });
+    await call('talk_start');
   });
 
   it('ends the wait when asked to', async () => {
