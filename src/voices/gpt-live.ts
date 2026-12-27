@@ -5,7 +5,7 @@ import { log } from '../log.js';
 import { earlier, greeting, handoffRules, paceRule, persona } from '../prompt.js';
 import { reason, splitForSpeech } from '../text.js';
 import { GPT_LIVE_SPEAKERS, pickSpeaker } from './speakers.js';
-import type { ConnectOptions, Voice, VoiceEvents, VoiceSession } from './types.js';
+import { type ConnectOptions, SAMPLE_RATE, type Voice, type VoiceEvents, type VoiceSession } from './types.js';
 
 const API = 'https://api.openai.com/v1/live/sessions';
 const WS_API = 'wss://api.openai.com/v1/live/sessions';
@@ -15,6 +15,17 @@ const TRANSCRIPT_LAG_MS = 400;
 /** But when delegations keep coming, hand over after this long at the latest. */
 const MAX_WAIT_MS = 3000;
 const ATTACH_TRIES = 3;
+const START_TIMEOUT_MS = 15_000;
+
+/** Microphone audio goes out this often. OpenAI wants a steady stream, silence included. */
+const MIC_TICK_MS = 40;
+const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1000;
+/** This much loud input while the voice is talking is the user talking over it. */
+const BARGE_MS = 160;
+/** A pause this long between loud chunks starts the count again, and ends the talking over. */
+const BARGE_GAP_MS = 300;
+/** Mean amplitude of 16-bit samples above which a chunk counts as speech. */
+const LOUD = 500;
 
 export interface GptLiveDeps {
   fetch: typeof fetch;
@@ -43,44 +54,86 @@ export function gptLive(config: Config, deps: GptLiveDeps = realDeps): Voice {
   };
 }
 
+/**
+ * The same voice where there is no browser, as in a Discord call: audio passes through this process
+ * on OpenAI's WebSocket transport, which also carries the transcripts and delegations.
+ */
+export function gptLiveDirect(config: Config, deps: GptLiveDeps = realDeps): Voice {
+  return {
+    ...gptLive(config, deps),
+    transport: 'pcm',
+    connect: (options, events) => connectDirect(config, deps, options, events),
+  };
+}
+
+/** What both transports tell OpenAI about the session. */
+function sessionOf(config: Config, options: ConnectOptions) {
+  const voice = pickSpeaker(GPT_LIVE_SPEAKERS, options.language, options.speaker, config.gptLiveVoice);
+  return {
+    model: config.gptLiveModel,
+    instructions: instructions(options),
+    // Coming back to a conversation, the voice carries on where it stopped instead.
+    ...(options.history.length
+      ? {}
+      : {
+          input: [
+            {
+              type: 'message',
+              role: 'developer',
+              content: [{ type: 'input_text', text: greeting(options.language) }],
+            },
+          ],
+        }),
+    delegation: { type: 'client' },
+    ...(voice ? { audio: { output: { voice } } } : {}),
+  };
+}
+
 async function connect(
   config: Config,
   deps: GptLiveDeps,
   options: ConnectOptions,
   events: VoiceEvents,
 ): Promise<VoiceSession> {
-  const voice = pickSpeaker(GPT_LIVE_SPEAKERS, options.language, options.speaker, config.gptLiveVoice);
+  const session = sessionOf(config, options);
   const res = await deps.fetch(API, {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.openaiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      session: {
-        model: config.gptLiveModel,
-        instructions: instructions(options),
-        // Coming back to a conversation, the voice carries on where it stopped instead.
-        ...(options.history.length
-          ? {}
-          : {
-              input: [
-                {
-                  type: 'message',
-                  role: 'developer',
-                  content: [{ type: 'input_text', text: greeting(options.language) }],
-                },
-              ],
-            }),
-        delegation: { type: 'client' },
-        ...(voice ? { audio: { output: { voice } } } : {}),
-      },
-      transport: { type: 'webrtc', sdp: options.sdp },
-    }),
+    body: JSON.stringify({ session, transport: { type: 'webrtc', sdp: options.sdp } }),
     signal: AbortSignal.timeout(30_000),
   });
-  log('gpt-live.create', { status: res.status, model: config.gptLiveModel, voice, greeting: !options.history.length });
+  log('gpt-live.create', {
+    status: res.status,
+    model: session.model,
+    voice: session.audio?.output.voice,
+    greeting: !options.history.length,
+  });
   if (!res.ok) throw new Error(`OpenAI refused the session (HTTP ${res.status}): ${await reason(res)}`);
   const created = (await res.json()) as { session: { id: string }; transport: { sdp: string } };
-  return new GptLiveSession(config.openaiKey!, deps, created.session.id, created.transport.sdp, events);
+  return new GptLiveSession(config.openaiKey!, deps, events, { id: created.session.id, answer: created.transport.sdp });
 }
+
+async function connectDirect(
+  config: Config,
+  deps: GptLiveDeps,
+  options: ConnectOptions,
+  events: VoiceEvents,
+): Promise<VoiceSession> {
+  const session = sessionOf(config, options);
+  log('gpt-live.start', {
+    model: session.model,
+    voice: session.audio?.output.voice,
+    greeting: !options.history.length,
+  });
+  const live = new GptLiveSession(config.openaiKey!, deps, events, {
+    start: { ...session, audio: { ...session.audio, format: { type: 'audio/pcm', rate: SAMPLE_RATE } } },
+  });
+  await live.up;
+  return live;
+}
+
+/** How this process is linked to the session: beside a WebRTC call, or as the call itself. */
+type Link = { id: string; answer: string } | { start: Record<string, unknown> };
 
 class GptLiveSession implements VoiceSession {
   private ws?: WebSocket;
@@ -94,15 +147,67 @@ class GptLiveSession implements VoiceSession {
   private started = false;
   private closing = false;
   private over = false;
+  /** Whether events can be sent: the sideband is open, or OpenAI has started the session. */
+  private live = false;
+  /** `webrtc` transport only: the SDP answer for the browser. */
+  readonly answer?: string;
+  /** Settles when the session can be used. Never rejects beside a WebRTC call, which is up already. */
+  readonly up: Promise<void>;
+  private settle?: (failed?: Error) => void;
+
+  /** Microphone audio that has not been sent yet. */
+  private mic: Buffer[] = [];
+  private pacer?: NodeJS.Timeout;
+  /** How much loud input came without a pause, and when the last of it did. */
+  private loudMs = 0;
+  private loudAt = 0;
+  /** When what was handed on for playback will have been heard, at the latest. */
+  private playingUntil = 0;
+  /** The user talked over the voice and has not paused since: what still comes belongs to what was cut. */
+  private cut = false;
 
   constructor(
     private readonly key: string,
     private readonly deps: GptLiveDeps,
-    private readonly id: string,
-    readonly answer: string,
     private readonly events: VoiceEvents,
+    link: Link,
   ) {
-    this.attach();
+    if ('start' in link) {
+      this.up = new Promise((resolve, reject) => {
+        this.settle = (failed) => {
+          this.settle = undefined;
+          clearTimeout(timer);
+          if (!failed) return resolve();
+          // Nothing was started for the caller, so there is nothing to report as closed.
+          this.over = true;
+          this.ws?.close();
+          reject(failed);
+        };
+        const timer = setTimeout(() => this.settle?.(new Error('GPT-Live did not answer in time')), START_TIMEOUT_MS);
+      });
+      this.begin(link.start);
+    } else {
+      this.answer = link.answer;
+      this.up = Promise.resolve();
+      this.attach(link.id);
+    }
+  }
+
+  /** `pcm` transport only: 24 kHz mono s16le from the microphone. */
+  audioIn(pcm: Uint8Array) {
+    if (!this.pacer || this.over) return;
+    this.mic.push(Buffer.from(pcm));
+    const now = Date.now();
+    if (now - this.loudAt > BARGE_GAP_MS) this.loudMs = 0;
+    if (!loud(pcm)) return;
+    this.loudAt = now;
+    this.loudMs += pcm.length / BYTES_PER_MS;
+    // OpenAI stops talking by itself, but says nothing about it: what is queued here would play on.
+    if (this.loudMs >= BARGE_MS && now < this.playingUntil) {
+      this.playingUntil = 0;
+      this.cut = true;
+      this.events.flush();
+    }
   }
 
   note(text: string, taskId?: string) {
@@ -134,18 +239,69 @@ class GptLiveSession implements VoiceSession {
   private send(event: Record<string, unknown>) {
     if (this.over) return;
     const data = JSON.stringify({ event_id: `t2a_${randomUUID()}`, ...event });
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(data);
+    if (this.live && this.ws?.readyState === WebSocket.OPEN) this.ws.send(data);
     else this.unsent.push(data);
   }
 
-  private attach() {
+  /** The call itself: this socket carries the audio as well, and cannot be opened a second time. */
+  private begin(session: Record<string, unknown>) {
+    const ws = this.deps.openSocket(WS_API, { Authorization: `Bearer ${this.key}` });
+    this.ws = ws;
+    ws.on('open', () => ws.send(JSON.stringify({ type: 'session.start', event_id: `t2a_${randomUUID()}`, session })));
+    ws.on('message', (raw) => this.receive(String(raw)));
+    ws.on('error', (e) => {
+      log('gpt-live.socket_error', { message: e.message });
+      if (this.settle) this.settle(new Error(`Could not reach GPT-Live: ${e.message}`));
+      else if (!this.over) this.events.error(`Lost the link to GPT-Live: ${e.message}`);
+    });
+    ws.on('close', (code) => {
+      log('gpt-live.socket_closed', { code, over: this.over });
+      if (this.settle) this.settle(new Error(`GPT-Live closed the connection (code ${code})`));
+      else this.finish('connection lost');
+    });
+  }
+
+  private begun() {
+    if (this.live || this.over) return;
+    log('gpt-live.started');
+    this.live = true;
+    for (const data of this.unsent.splice(0)) this.ws?.send(data);
+    this.pacer = setInterval(() => this.sendMic(), MIC_TICK_MS);
+    this.pacer.unref();
+    this.settle?.();
+    this.ready();
+  }
+
+  /** What came from the microphone since the last tick, or as much silence: Discord sends nothing while nobody talks. */
+  private sendMic() {
+    let audio = this.mic.length ? Buffer.concat(this.mic) : Buffer.alloc(MIC_TICK_MS * BYTES_PER_MS);
+    this.mic = [];
+    if (audio.length % 2) {
+      this.mic.push(audio.subarray(audio.length - 1));
+      audio = audio.subarray(0, audio.length - 1);
+    }
+    if (audio.length && this.ws?.readyState === WebSocket.OPEN)
+      this.ws.send(JSON.stringify({ type: 'session.input_audio.append', audio: audio.toString('base64') }));
+  }
+
+  private heard(delta: string) {
+    const pcm = Buffer.from(delta, 'base64');
+    const now = Date.now();
+    if (this.cut && now - this.loudAt <= BARGE_GAP_MS) return;
+    this.cut = false;
+    this.playingUntil = Math.max(now, this.playingUntil) + pcm.length / BYTES_PER_MS;
+    this.events.audio(pcm);
+  }
+
+  private attach(id: string) {
     this.attempts++;
-    const ws = this.deps.openSocket(`${WS_API}/${encodeURIComponent(this.id)}/attach`, {
+    const ws = this.deps.openSocket(`${WS_API}/${encodeURIComponent(id)}/attach`, {
       Authorization: `Bearer ${this.key}`,
     });
     this.ws = ws;
     ws.on('open', () => {
       log('gpt-live.attached', { attempt: this.attempts });
+      this.live = true;
       for (const data of this.unsent.splice(0)) ws.send(data);
       this.ready();
     });
@@ -158,7 +314,8 @@ class GptLiveSession implements VoiceSession {
       log('gpt-live.socket_closed', { code, over: this.over });
       if (this.over) return;
       if (this.attempts >= ATTACH_TRIES) return this.finish('connection lost');
-      setTimeout(() => !this.over && this.attach(), 300 * this.attempts).unref();
+      this.live = false;
+      setTimeout(() => !this.over && this.attach(id), 300 * this.attempts).unref();
     });
   }
 
@@ -178,6 +335,10 @@ class GptLiveSession implements VoiceSession {
     this.attempts = 0;
     this.count(e);
     switch (e.type) {
+      case 'session.started':
+        return this.begun();
+      case 'session.output_audio.delta':
+        return this.heard(e.delta ?? '');
       case 'session.input_transcript.delta':
         return this.events.transcript('user', e.delta ?? '');
       case 'session.output_transcript.delta':
@@ -188,6 +349,8 @@ class GptLiveSession implements VoiceSession {
       case 'session.usage.updated':
         return this.events.usage(e.usage?.seconds ?? 0);
       case 'error':
+        if (this.settle)
+          return this.settle(new Error(`OpenAI refused the session: ${e.error?.message ?? 'no reason given'}`));
         return this.events.error(e.error?.message ?? 'GPT-Live reported an error');
       case 'session.closed':
         if (e.usage?.seconds) this.events.usage(e.usage.seconds);
@@ -233,13 +396,30 @@ class GptLiveSession implements VoiceSession {
     if (this.closing) why = 'closed';
     log('gpt-live.finished', { why, events: this.events_seen });
     clearTimeout(this.timer);
+    clearInterval(this.pacer);
     this.ws?.close();
     this.events.closed(why);
   }
 }
 
-function instructions({ language, history, pace }: ConnectOptions): string {
-  return `${persona(language)}
+/** Whether a chunk of 16-bit samples is speech and not the hiss between words. */
+function loud(pcm: Uint8Array): boolean {
+  const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.length - (pcm.length % 2));
+  if (!data.length) return false;
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 2) sum += Math.abs(data.readInt16LE(i));
+  return sum / (data.length / 2) >= LOUD;
+}
+
+/**
+ * Away from the terminal the prompts come as buttons. This voice has no way to pass on a spoken
+ * yes, so it must not take one.
+ */
+const BUTTONS =
+  'The user is away from the terminal. When Claude Code needs permission you are told what for: say it in one short sentence, and that they answer with the Allow and Deny buttons in the chat, or by writing yes or no there, instead of in Claude Code. A spoken yes approves nothing.';
+
+function instructions({ language, history, pace, approves }: ConnectOptions): string {
+  return `${persona(language)}${approves ? `\n\n${BUTTONS}` : ''}
 
 Backchannel policy: Use moderate backchannels. Acknowledge naturally without competing with the main response.
 
