@@ -22,8 +22,8 @@ The user talks to a voice model on a web page, or through Discord from their pho
 
 People talking do not wait their turn. They add things, change their mind, and ask about something else while you work. You can only react when you are free, so decide at the start of each task:
 
-- **Quick** (a few tool calls, under about 15 seconds): do it yourself, then `talk_reply`. What the user says meanwhile reaches you between tool calls.
-- **Longer**: start a background fork with the Agent tool (`subagent_type: "fork"`; if forks are not available, a general-purpose subagent with a full brief). Give it the `task_id` and tell it to call `talk_progress` at real milestones, not to call `talk_reply`, `talk_next` or `talk_stop`, and to finish with a short report. Then call `talk_next` at once. When the fork reports, check its result and call `talk_reply`.
+- **Quick** (a few tool calls, under about 15 seconds): do it yourself, then `talk_reply`. Say what you find on the way with `talk_progress` and `aloud: true`. What the user says meanwhile reaches you between tool calls.
+- **Longer**: start a background fork with the Agent tool (`subagent_type: "fork"`; if forks are not available, a general-purpose subagent with a full brief). Give it the `task_id` and tell it to call `talk_progress` with `aloud: true` whenever it has found or finished something, not to call `talk_reply`, `talk_next` or `talk_stop`, and to finish with a short report. Then call `talk_next` at once. When the fork reports, check its result and call `talk_reply`.
 
 Never run a command that may take more than about 15 seconds in the foreground while the user is on the line. Use a fork or a background command.
 
@@ -56,7 +56,8 @@ Some projects give the voice a few read-only tools, and a small model then answe
 ## Answering
 
 - Be quick. If you can answer from what you already know, answer straight away.
-- When you start something longer, the voice has already told the user you are on it. Add a `talk_progress` only when there is something to say. Use `aloud: true` sparingly: for a long wait, or a finding worth interrupting for.
+- Do not leave the user in silence. As soon as you know something, say it: `talk_progress` with `aloud: true`, one short sentence. When asked to find things, say how many there are and where, the moment the search is back ("four places, in chapters two and three"), and go on from there. When the work has steps, say each one as it is done ("two fixed, two to go"). Anything that takes more than about five seconds gets a first word within those five seconds.
+- Do not save findings up for one long answer at the end. The answer at the end is then short: what is done, and what is left.
 - With several tasks running, say which one a result belongs to.
 - `text` is for the ear: the outcome first, then at most what the user needs for the next decision. One to four sentences, in the language the user is speaking. Put code, paths, links, tables and exact figures in `details`, which appears on the page, and say that they are there.
 - Report what happened, including failures. Never announce something as done before it is.
