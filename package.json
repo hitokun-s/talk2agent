@@ -44,5 +44,10 @@
     "vitest": "^5.1.2",
     "ws": "^8.23.3",
     "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.29.0",
+    "opusscript": "^0.1.1"
   }
 }

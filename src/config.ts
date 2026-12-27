@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { type Pace, toPace } from './prompt.js';
 
 /** Everything is optional: a missing key only makes the voices that need it unavailable. */
 export interface Config {
@@ -13,6 +14,13 @@ export interface Config {
   gptLiveVoice?: string;
   fishVoice?: string;
   defaultVoice?: string;
+  /** A Discord bot to talk through, from a phone or anywhere else. Without a token there is none. */
+  discordToken?: string;
+  /** The one Discord user the bot listens to. Defaults to whoever owns the bot. */
+  discordUser?: string;
+  /** For calls that start without the page, where nobody picks a language: BCP-47 primary tag. */
+  language: string;
+  pace: Pace;
   port: number;
   openBrowser: boolean;
   /** Hang up after this much silence, so that a forgotten tab stops costing money. */
@@ -23,6 +31,8 @@ const OPENAI_BASE = 'https://api.openai.com/v1';
 
 /** The names a key can have, in the environment or in a `.env` file. */
 export const KEY_NAMES = ['OPENAI_API_KEY', 'FISH_API_KEY', 'FISH_AUDIO_API_KEY', 'T2A_LLM_API_KEY'];
+/** Not needed to talk through the page, so not asked for there. Read from the same files. */
+export const DISCORD_KEY_NAMES = ['T2A_DISCORD_TOKEN', 'DISCORD_BOT_TOKEN'];
 
 /**
  * The environment wins over files. `envFile` is a file the user agreed to after Claude Code had
@@ -57,10 +67,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile?: strin
     gptLiveVoice: get('T2A_GPT_LIVE_VOICE'),
     fishVoice: get('T2A_FISH_VOICE'),
     defaultVoice: get('T2A_VOICE'),
+    discordToken: get('T2A_DISCORD_TOKEN', 'DISCORD_BOT_TOKEN'),
+    discordUser: get('T2A_DISCORD_USER'),
+    language: /^[a-z]{2,3}$/.test(get('T2A_LANGUAGE') ?? '') ? get('T2A_LANGUAGE')! : systemLanguage(env),
+    pace: toPace(get('T2A_PACE')),
     port: number(get('T2A_PORT'), 8890),
     openBrowser: get('T2A_OPEN_BROWSER') !== '0',
     idleMinutes: number(get('T2A_IDLE_MINUTES'), 10),
   };
+}
+
+/** The language of the machine, as far as its locale tells. */
+function systemLanguage(env: NodeJS.ProcessEnv): string {
+  const locale = env.LC_ALL || env.LC_MESSAGES || env.LANG || '';
+  return /^[a-z]{2,3}(?=[_.-]|$)/.exec(locale)?.[0] ?? 'en';
 }
 
 /** Claude Code may leave `${user_config.x}` in place when the user skipped an option. */

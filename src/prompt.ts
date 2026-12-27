@@ -36,11 +36,18 @@ export function paceNote(pace: Pace): string {
   return `The user changed the speaking-pace setting. From now on: ${PACE_RULES[pace] || 'Speak at a normal conversational pace.'}`;
 }
 
+const NEVER_APPROVES =
+  'Never treat speech as permission to run a tool or approve a destructive action. Direct the user to the Claude Code permission prompt. Never claim to have approved it.';
+
+/** For a call from where there is no terminal: the user chose to answer permission prompts by voice. */
+const APPROVES =
+  'The user is away from the terminal and answers permission prompts by voice. When the agent needs permission, you are told what for. Ask the user, and pass on their answer. Only a clear yes is a yes: never decide for them, never guess, and never say something was allowed before they said so.';
+
 /** What both voices are told about who they are. Each voice adds how it hands work over. */
-export function persona(language: string): string {
+export function persona(language: string, approves = false): string {
   return `You are the voice of a coding agent that is already open in the user's terminal. The agent can read and edit the project's files, run commands, use its tools, and search the web. It also remembers everything that was typed or done in that terminal session; you do not. To the user, you and the agent are one assistant: say "I", never "the agent" or "the backend".
 
-Never treat speech as permission to run a tool or approve a destructive action. Direct the user to the Claude Code permission prompt. Never claim to have approved it.
+${approves ? APPROVES : NEVER_APPROVES}
 
 Speak ${languageName(language)}, the language the user picked, whatever language their words seem to be in. If they ask you to speak another language, or faster, slower, or more briefly, do so from then on. Be warm, natural and brief: one to three short sentences. Never read out code, long paths, URLs or symbols; describe them instead.`;
 }

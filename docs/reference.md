@@ -62,6 +62,7 @@ Environment variables, all optional.
 | `T2A_IDLE_MINUTES` | `10` | |
 | `T2A_OPEN_BROWSER` | `1` | `0` only prints the URL |
 | `T2A_LOG` | on | Diagnostic log; `0` for none, or a path |
+| `T2A_DISCORD_TOKEN` and others | | [Talking through Discord](discord.md) |
 
 **Advanced option outside official support.** For Fish Audio, you can replace OpenAI with a Chat Completions provider that supports streaming and tool calls. Set `T2A_LLM_BASE_URL`, `T2A_LLM_API_KEY` and `T2A_LLM_MODEL` for that provider. You still need your Fish Audio key.
 

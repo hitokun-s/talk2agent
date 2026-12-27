@@ -53,6 +53,23 @@ const TOOL = {
   },
 };
 
+/** Offered only while Claude Code waits for an answer, and only in calls that may give one. */
+const PERMISSION_TOOL = {
+  type: 'function',
+  function: {
+    name: 'answer_permission',
+    description:
+      "Pass on the user's answer to the permission question that is open. Only for a clear yes or a clear no, said by the user after you asked.",
+    parameters: {
+      type: 'object',
+      properties: {
+        allow: { type: 'boolean', description: 'true: the user said yes. false: the user said no.' },
+      },
+      required: ['allow'],
+    },
+  },
+};
+
 const MAX_HISTORY = 80;
 const UNDECIDED_MS = 1500;
 /** Fish accepts 4,096 bytes of text per frame. */
@@ -75,6 +92,8 @@ export class FishDialogue {
   private readonly inbox: string[] = [];
   private readonly answers: string[] = [];
   private answerTimer?: NodeJS.Timeout;
+  /** The permission question the user has been asked, until they answer. */
+  private question?: { answer(allow: boolean): void };
   private userTalking = false;
   private counter = 0;
   private stopped = false;
@@ -99,8 +118,33 @@ export class FishDialogue {
   }
 
   speak(text: string) {
-    this.inbox.push(text);
+    this.inbox.push(
+      `[The agent reports. Tell the user now, in your own words, as your own work. Do not hand it over again.]\n${text}`,
+    );
     this.pump();
+  }
+
+  /**
+   * Has the voice ask whether Claude Code may do `text`. The user's yes or no comes back through
+   * `answer`, once. Returns how to close the question when it was settled elsewhere.
+   */
+  permission(text: string, answer: (allow: boolean) => void): () => void {
+    const question = { answer };
+    this.question = question;
+    this.inbox.push(
+      `[Permission is needed for this, and nothing happens until the user answers: ${text}\nAsk the user now, in one short sentence that says what it is, whether to allow it. When they answer, call answer_permission.]`,
+    );
+    log('fish.permission.asked');
+    this.pump();
+    return () => {
+      if (this.question !== question) return;
+      this.question = undefined;
+      this.remember({
+        role: 'system',
+        content:
+          '[The permission question is closed: it was answered in another way, or it timed out. Do not ask it again.]',
+      });
+    };
   }
 
   speakAnswer(text: string) {
@@ -250,7 +294,7 @@ export class FishDialogue {
   }
 
   /** Starts an answer; with an `eagerId`, one that is only played if the turn turns out final. */
-  private answer(provisional?: string, eagerId?: string, tools: unknown[] = [TOOL]): Run {
+  private answer(provisional?: string, eagerId?: string, tools: unknown[] = this.tools()): Run {
     const run = this.newRun(eagerId);
     const messages: Message[] = [
       { role: 'system', content: this.system },
@@ -306,6 +350,7 @@ export class FishDialogue {
       // While the user may still be talking, nothing irreversible happens.
       if (!(await run.approved)) return;
       const results = calls.map((call): Message => {
+        if (call.function.name === PERMISSION_TOOL.function.name) return this.answered(call);
         const id = `fish_${++this.counter}`;
         let request = call.function.arguments;
         try {
@@ -341,6 +386,36 @@ export class FishDialogue {
       if (this.current === run) this.current = undefined;
       this.pump();
     }
+  }
+
+  private tools(): unknown[] {
+    return this.question ? [TOOL, PERMISSION_TOOL] : [TOOL];
+  }
+
+  /** The user's yes or no to the open permission question. */
+  private answered(call: { id: string; function: { arguments: string } }): Message {
+    const question = this.question;
+    let allow: unknown;
+    try {
+      allow = JSON.parse(call.function.arguments).allow;
+    } catch {
+      // No answer is safer than a guessed one.
+    }
+    if (!question || typeof allow !== 'boolean') {
+      return {
+        role: 'tool',
+        tool_call_id: call.id,
+        content: 'No permission question is open, so nothing was allowed or denied. Do not say that it was.',
+      };
+    }
+    this.question = undefined;
+    log('fish.permission.answered', { allow });
+    question.answer(allow);
+    return {
+      role: 'tool',
+      tool_call_id: call.id,
+      content: allow ? 'Passed on: allowed. The agent carries on.' : 'Passed on: denied. The agent will not do it.',
+    };
   }
 
   private utter(run: Run, text: string, last = false) {
@@ -407,12 +482,7 @@ export class FishDialogue {
   }
 
   private takeInbox() {
-    for (const text of this.inbox.splice(0)) {
-      this.remember({
-        role: 'system',
-        content: `[The agent reports. Tell the user now, in your own words, as your own work. Do not hand it over again.]\n${text}`,
-      });
-    }
+    for (const content of this.inbox.splice(0)) this.remember({ role: 'system', content });
   }
 
   private newRun(eagerId?: string): Run {

@@ -2,6 +2,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import pkg from '../package.json' with { type: 'json' };
 import { openBrowser } from './browser.js';
 import { type Config, loadConfig } from './config.js';
+import { DiscordFront } from './discord.js';
+import { discordPort } from './discord-client.js';
 import { Hub } from './hub.js';
 import { mcpServer } from './mcp.js';
 import { TalkServer } from './server.js';
@@ -40,7 +42,22 @@ function configure(file?: string): string | null {
   return null;
 }
 
+let discord: DiscordFront | undefined;
+
+/** Discord has no browser, so only a voice whose audio passes through this program can be used there. */
+function voiceForDiscord(): Voice | string {
+  const through = voices.filter((v) => v.transport === 'pcm');
+  const usable = through.filter((v) => !v.unavailable());
+  return (
+    usable.find((v) => v.id === config.defaultVoice) ??
+    usable[0] ??
+    (through.map((v) => `${v.label} ${v.unavailable()}`).join('; ') || 'no voice can be used without the page')
+  );
+}
+
 function stop() {
+  discord?.stop();
+  discord = undefined;
   hub.stop();
   hub.release();
   server?.close();
@@ -71,6 +88,38 @@ const mcp = mcpServer(
       const why = voices.map((v) => v.unavailable());
       return why.includes(null) ? null : voices.map((v, i) => `${v.label} ${why[i]}`).join('; ');
     },
+    async discord() {
+      if (!config.discordToken) return undefined;
+      if (!discord) {
+        const front = new DiscordFront(
+          hub,
+          discordPort(config.discordToken, config.discordUser),
+          voiceForDiscord,
+          () => ({
+            language: config.language,
+            pace: config.pace,
+          }),
+        );
+        try {
+          await front.start();
+        } catch (e) {
+          front.stop();
+          return { error: (e as Error).message };
+        }
+        discord = front;
+      }
+      const { bot, servers, invite, reads } = discord.info!;
+      return {
+        bot,
+        servers,
+        ...(servers ? {} : { invite }),
+        ...(reads
+          ? {}
+          : {
+              note: 'The Message Content intent is off for this bot, so it only reads direct messages and messages that mention it.',
+            }),
+      };
+    },
     envFile: () => envFile,
     active: () => !!server,
     pollSteer: (turn) => server?.pollSteer(turn) ?? false,
@@ -83,6 +132,7 @@ let leaving = false;
 function leave() {
   if (leaving) return;
   leaving = true;
+  discord?.stop();
   hub.close();
   server?.close();
   // Leaves a moment for "hang up" to reach the provider. Claude Code waits 500 ms at most.

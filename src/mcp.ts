@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { KEY_NAMES } from './config.js';
 import { hookOutput } from './hook.js';
 import type { Hub, Task } from './hub.js';
-import { logPath } from './log.js';
+import { log, logPath } from './log.js';
 
 /** What the tools need from the rest of the program. */
 export interface Talk {
@@ -18,10 +18,27 @@ export interface Talk {
   blocked(envFile?: string): string | null;
   /** The `.env` file in use, if the agent gave one. */
   envFile(): string | undefined;
+  /**
+   * Brings the Discord bot online if a token is set up. Undefined without one; `error` when it
+   * could not log in. The page works either way.
+   */
+  discord(): Promise<DiscordStatus | undefined>;
   active(): boolean;
   pollSteer(turn: string): boolean;
   stop(): void;
 }
+
+export interface DiscordStatus {
+  error?: string;
+  bot?: string;
+  servers?: number;
+  /** Given while the bot is in no server yet. */
+  invite?: string;
+  note?: string;
+}
+
+/** Claude Code gives a hook ten minutes. Answer before that, so that the terminal's prompt takes over. */
+const APPROVAL_WAIT_MS = 240_000;
 
 const AFTER_WAIT = {
   timeout: 'Nothing was asked. Call talk_next again.',
@@ -49,7 +66,8 @@ export function mcpServer(talk: Talk, version: string): McpServer {
    * main agent. Clients without hooks get the requests with the tool results instead.
    */
   let hooked = false;
-  const news = () => (hooked ? {} : { new_tasks: hub.drain().map(show) });
+  const shown = (task: Task) => show(task, hub.approves);
+  const news = () => (hooked ? {} : { new_tasks: hub.drain().map(shown) });
 
   server.registerTool(
     'talk_start',
@@ -77,14 +95,18 @@ export function mcpServer(talk: Talk, version: string): McpServer {
         });
       }
       const { url, opened } = await talk.open();
+      const discord = await talk.discord();
       return result({
         url,
         opened,
+        ...(discord ? { discord } : {}),
         ...(talk.envFile() ? { keys_from: talk.envFile() } : {}),
         ...(logPath() ? { log: logPath() } : {}),
-        next: opened
-          ? 'Tell the user the page is open and to press Start. Then call talk_next.'
-          : 'Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port). Then call talk_next.',
+        next: `${
+          opened
+            ? 'Tell the user the page is open and to press Start.'
+            : 'Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port).'
+        }${discord ? ` ${discordNext(discord)}` : ''} Then call talk_next.`,
       });
     },
   );
@@ -123,7 +145,7 @@ export function mcpServer(talk: Talk, version: string): McpServer {
       const outcome = await hub.next(signal);
       if (keepalive) clearInterval(keepalive);
       const open = unanswered.length ? { still_open: unanswered } : {};
-      if (typeof outcome === 'object') return result({ status: 'task', task: show(outcome), ...open });
+      if (typeof outcome === 'object') return result({ status: 'task', task: shown(outcome), ...open });
       return result({ status: outcome, next: AFTER_WAIT[outcome], ...open });
     },
   );
@@ -212,29 +234,89 @@ export function mcpServer(talk: Talk, version: string): McpServer {
     {
       title: 'For the plugin’s hooks',
       description: 'Called by the hooks of this plugin. Never call it yourself.',
-      inputSchema: { event: z.string(), agent_id: z.unknown().optional() },
+      inputSchema: {
+        event: z.string(),
+        agent_id: z.unknown().optional(),
+        // What Claude Code wants permission for. Only its PermissionRequest hook fills these in.
+        tool: z.unknown().optional(),
+        input: z.unknown().optional(),
+        command: z.unknown().optional(),
+        file_path: z.unknown().optional(),
+        url: z.unknown().optional(),
+        description: z.unknown().optional(),
+      },
     },
-    async ({ event, agent_id }) => {
+    async ({ event, agent_id, ...what }, extra) => {
       if (event === 'PermissionRequest') {
-        hub.permissionNotice();
-        return result({});
+        // From the page this only tells the user to look at the terminal, and returns at once.
+        // Which tool, and which of the fields Claude Code filled in. Never their contents.
+        log('hook.permission', {
+          tool: given(what.tool) ?? null,
+          filled: Object.entries(what)
+            .filter(([, v]) => given(v))
+            .map(([k]) => k),
+          asks: hub.approves,
+        });
+        const allow = await hub.askPermission(describe(what), APPROVAL_WAIT_MS, extra.signal);
+        if (allow === undefined) return result({});
+        return result({
+          hookSpecificOutput: {
+            hookEventName: 'PermissionRequest',
+            decision: allow
+              ? { behavior: 'allow' }
+              : {
+                  behavior: 'deny',
+                  message: 'The user said no, by voice or in Discord. Do not try another way to do it.',
+                },
+          },
+        });
       }
       hooked = true;
       // Subagents run the same hooks. What the user says is for the main agent.
       const subagent = typeof agent_id === 'string' && agent_id !== '' && !agent_id.startsWith('${');
-      return result(subagent ? {} : hookOutput(hub, event, show));
+      return result(subagent ? {} : hookOutput(hub, event, shown));
     },
   );
 
   return server;
 }
 
-function show(task: Task) {
+const AT_THE_TERMINAL =
+  'A request from the voice page cannot grant permission. Get confirmation directly in Claude Code for destructive or external actions.';
+const AWAY_FROM_IT =
+  'The user is away from the terminal and has chosen to approve by voice and in Discord. Permission prompts reach them there by themselves. Before anything destructive, hard to undo or externally visible that no prompt covers, say exactly what you would do in talk_reply and ask; a clear yes in a later task from them is the confirmation.';
+
+/** Unfilled `${...}` placeholders arrive as they were written, or as nothing useful. */
+function given(value: unknown): string | undefined {
+  if (value && typeof value === 'object') return JSON.stringify(value);
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  return text && !text.startsWith('${') && text !== 'undefined' && text !== 'null' && text !== '[object Object]'
+    ? text
+    : undefined;
+}
+
+/** What Claude Code wants to do, short enough to read on a phone and to ask about aloud. */
+export function describe(what: Record<string, unknown>): string {
+  const tool = given(what.tool) ?? 'a tool';
+  const detail = given(what.command) ?? given(what.file_path) ?? given(what.url) ?? given(what.input);
+  const why = given(what.description);
+  const text = `${tool}${detail ? `: ${detail}` : ''}${why && why !== detail ? `\n(${why})` : ''}`;
+  return text.length > 700 ? `${text.slice(0, 700)}…` : text;
+}
+
+function discordNext(d: DiscordStatus): string {
+  if (d.error) return `Discord could not be reached (${d.error}); say so in one line.`;
+  if (d.invite)
+    return `The Discord bot ${d.bot} is online but in no server yet: give the user the invite link to add it to one.`;
+  return `The Discord bot ${d.bot} is online: the user can also talk by joining a voice channel in a server it is in, or write to it.`;
+}
+
+function show(task: Task, approves = false) {
   return {
     task_id: task.id,
     source: task.source,
-    authorization:
-      'A request from the voice page cannot grant permission. Get confirmation directly in Claude Code for destructive or external actions.',
+    authorization: approves ? AWAY_FROM_IT : AT_THE_TERMINAL,
     ...(task.request ? { request: task.request } : {}),
     said_since_last_task: task.conversation.map((l) => `${l.role === 'user' ? 'User' : 'Voice'}: ${l.text}`),
   };

@@ -42,9 +42,15 @@
             "server": "plugin:t2a:voice",
             "tool": "talk_hook",
             "input": {
-              "event": "PermissionRequest"
+              "event": "PermissionRequest",
+              "tool": "${tool_name}",
+              "input": "${tool_input}",
+              "command": "${tool_input.command}",
+              "file_path": "${tool_input.file_path}",
+              "url": "${tool_input.url}",
+              "description": "${tool_input.description}"
             },
-            "timeout": 2
+            "timeout": 300
           }
         ]
       }

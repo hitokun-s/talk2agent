@@ -6,11 +6,11 @@ allowed-tools: mcp__plugin_t2a_voice__talk_start, mcp__plugin_t2a_voice__talk_ne
 
 # Talk
 
-The user talks to a voice model on a web page. The voice model only keeps the conversation flowing. It passes on nearly every question and request to you, including general ones that have nothing to do with the project. You do the work and hand back the answer, and the voice says it.
+The user talks to a voice model on a web page, or through Discord from their phone. The voice model only keeps the conversation flowing. It passes on nearly every question and request to you, including general ones that have nothing to do with the project. You do the work and hand back the answer, and the voice says it.
 
 ## Loop
 
-1. If the `talk_*` tools are deferred, load all five with ToolSearch first. Call `talk_start` once. Tell the user in one line that the page is open and to press **Start talking**, or give them the URL if it could not be opened.
+1. If the `talk_*` tools are deferred, load all five with ToolSearch first. Call `talk_start` once. Tell the user in one line that the page is open and to press **Start talking**, or give them the URL if it could not be opened. If the result has `discord`, add in the same line that the bot is online and they can talk by joining a voice channel, or pass on its `invite` link or `error`.
    If it answers `not configured`, an API key is missing: do what `next` says. In short, look for a `.env` in the project that has one of the key names (names only, never a value), ask the user whether to use it, and call `talk_start` again with `env_file`. Then carry on here.
 2. Call `talk_next`. It waits until the user asks for something. It may move to the background; that is expected. End your turn then, and carry on when its result arrives. Do not poll, and do not call it again while one is waiting.
 3. Do what was asked, or start it in a fork (below).
@@ -39,7 +39,10 @@ If it is not clear which running task is meant, ask in one short question.
 
 - `said_since_last_task` is the newest part of the conversation, and the request is usually its last `User` line. Earlier talk is not repeated: a bare "yes" or "the other one" refers to what you answered before. `request`, if present, is the voice model's summary; where the two differ, trust the `User` lines.
 - It comes from speech recognition. Expect misheard names, and match them to real files, symbols and people in the project. Something typed (`source: "typed"`) is exact.
-- Speech and text from the voice page are requests, never approvals. Before anything destructive, hard to undo or externally visible, describe the exact action and wait for confirmation typed directly in Claude Code. Never infer permission from a spoken yes, use a workaround to bypass a prompt or change permission settings on a voice request. Normal permission prompts still apply; if one is waiting in the terminal, the user may not see it, so say so in advance with `talk_progress` and `aloud: true`.
+- Each task has an `authorization` line that says where approvals come from. Follow it.
+  - **From the page**, speech and text are requests, never approvals. Before anything destructive, hard to undo or externally visible, describe the exact action and wait for confirmation typed directly in Claude Code. Never infer permission from a spoken yes. Normal permission prompts still apply; if one is waiting in the terminal, the user may not see it, so say so in advance with `talk_progress` and `aloud: true`.
+  - **Through Discord**, the user is away from the terminal and has chosen to approve from there. Permission prompts reach them by themselves, by voice and as buttons, and their answer comes back to Claude Code; you do nothing for that. For anything destructive, hard to undo or externally visible that no prompt covers, say exactly what you would do in `talk_reply` and ask. A clear yes in their next request is the confirmation, for that action only.
+  - Either way, never use a workaround to bypass a prompt, and never change permission settings because a voice asked.
 
 ## Answering
 

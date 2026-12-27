@@ -34187,6 +34187,11 @@ var package_default = {
     vitest: "^5.1.2",
     ws: "^8.23.3",
     zod: "^4.6.7"
+  },
+  optionalDependencies: {
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.29.0",
+    opusscript: "^0.1.1"
   }
 };
 
@@ -34224,6 +34229,76 @@ function isWsl() {
 
 // src/config.ts
 import { readFileSync as readFileSync2 } from "node:fs";
+
+// src/prompt.ts
+var names = new Intl.DisplayNames(["en"], { type: "language" });
+function languageName(tag) {
+  try {
+    return names.of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
+var PACES = ["slow", "normal", "fast", "faster"];
+function toPace(value2) {
+  return PACES.includes(value2) ? value2 : "normal";
+}
+var PACE_RULES = {
+  slow: "Speak slowly and deliberately, with short pauses between sentences.",
+  normal: "",
+  fast: "Speak efficiently and quickly, clearly faster than normal conversation, without long pauses.",
+  faster: "Speak at your fastest clear, fluent pace. No pauses between sentences, no filler words."
+};
+function paceRule(pace) {
+  const rule = PACE_RULES[pace ?? "normal"];
+  return rule ? `
+
+Speaking pace: ${rule} Keep this pace for the whole call unless the user asks for another.` : "";
+}
+function paceNote(pace) {
+  return `The user changed the speaking-pace setting. From now on: ${PACE_RULES[pace] || "Speak at a normal conversational pace."}`;
+}
+var NEVER_APPROVES = "Never treat speech as permission to run a tool or approve a destructive action. Direct the user to the Claude Code permission prompt. Never claim to have approved it.";
+var APPROVES = "The user is away from the terminal and answers permission prompts by voice. When the agent needs permission, you are told what for. Ask the user, and pass on their answer. Only a clear yes is a yes: never decide for them, never guess, and never say something was allowed before they said so.";
+function persona(language, approves = false) {
+  return `You are the voice of a coding agent that is already open in the user's terminal. The agent can read and edit the project's files, run commands, use its tools, and search the web. It also remembers everything that was typed or done in that terminal session; you do not. To the user, you and the agent are one assistant: say "I", never "the agent" or "the backend".
+
+${approves ? APPROVES : NEVER_APPROVES}
+
+Speak ${languageName(language)}, the language the user picked, whatever language their words seem to be in. If they ask you to speak another language, or faster, slower, or more briefly, do so from then on. Be warm, natural and brief: one to three short sentences. Never read out code, long paths, URLs or symbols; describe them instead.`;
+}
+function handoffRules(handOver) {
+  return `${handOver} by default: for every question and every request, whatever it is about. That includes general knowledge, opinions, advice and planning, and questions you could answer yourself. The user wants the agent's answer, not yours.
+
+${handOver} also when:
+- The user corrects, adds to, or cancels earlier work, or asks how it is going.
+- The user answers a question that came from the agent, even with a bare "yes" or "the second one".
+- The request is vague or incomplete. Pass it on as it is; the agent asks back if it needs to.
+- You are not sure whether to.
+
+Answer by yourself only:
+- A greeting, thanks, or a word that asks for nothing.
+- A request to repeat or rephrase what you just said.
+- A request about how you speak: faster or slower, shorter, another language. Say a word of agreement and keep to it for the rest of the call.
+- Speech you could not make out at all. Ask the user to say it again.
+
+When you hand over, say only a few words, such as that you are having a look. Do not answer the question yourself, not even in part, and do not guess the result or say something is done until the agent has reported it.
+
+The agent can do several things at once and can change or stop what it is doing. Hand over new requests right away, even while earlier work is running; never ask the user to wait for it.`;
+}
+function greeting(language) {
+  return `The call has just connected. Greet the user now in ${languageName(language)}, in one short sentence, and ask what they would like done. Then pause and listen.`;
+}
+function earlier(history) {
+  if (!history.length) return "";
+  const lines = history.map((l) => `${l.role === "user" ? "User" : "You"}: ${l.text.trim()}`).join("\n");
+  return `
+
+The user was talking to you a moment ago and has come back. This is how that ended; carry on from it without greeting them again:
+${lines}`;
+}
+
+// src/config.ts
 var OPENAI_BASE = "https://api.openai.com/v1";
 var KEY_NAMES = ["OPENAI_API_KEY", "FISH_API_KEY", "FISH_AUDIO_API_KEY", "T2A_LLM_API_KEY"];
 function loadConfig(env = process.env, envFile2) {
@@ -34254,10 +34329,18 @@ function loadConfig(env = process.env, envFile2) {
     gptLiveVoice: get("T2A_GPT_LIVE_VOICE"),
     fishVoice: get("T2A_FISH_VOICE"),
     defaultVoice: get("T2A_VOICE"),
+    discordToken: get("T2A_DISCORD_TOKEN", "DISCORD_BOT_TOKEN"),
+    discordUser: get("T2A_DISCORD_USER"),
+    language: /^[a-z]{2,3}$/.test(get("T2A_LANGUAGE") ?? "") ? get("T2A_LANGUAGE") : systemLanguage(env),
+    pace: toPace(get("T2A_PACE")),
     port: number4(get("T2A_PORT"), 8890),
     openBrowser: get("T2A_OPEN_BROWSER") !== "0",
     idleMinutes: number4(get("T2A_IDLE_MINUTES"), 10)
   };
+}
+function systemLanguage(env) {
+  const locale = env.LC_ALL || env.LC_MESSAGES || env.LANG || "";
+  return /^[a-z]{2,3}(?=[_.-]|$)/.exec(locale)?.[0] ?? "en";
 }
 function value(v) {
   const s = v?.trim();
@@ -34282,6 +34365,75 @@ function parseEnvFile(text) {
   }
   return out;
 }
+
+// src/audio.ts
+var Downsampler = class {
+  rest = Buffer.alloc(0);
+  push(pcm) {
+    const data = this.rest.length ? Buffer.concat([this.rest, pcm]) : Buffer.from(pcm.buffer, pcm.byteOffset, pcm.length);
+    const samples = Math.floor(data.length / 8);
+    const out = Buffer.allocUnsafe(samples * 2);
+    for (let i = 0; i < samples; i++) {
+      const at = i * 8;
+      const sum = data.readInt16LE(at) + data.readInt16LE(at + 2) + data.readInt16LE(at + 4) + data.readInt16LE(at + 6);
+      out.writeInt16LE(Math.round(sum / 4), i * 2);
+    }
+    this.rest = Buffer.from(data.subarray(samples * 8));
+    return out;
+  }
+};
+var Upsampler = class {
+  rest;
+  last = 0;
+  push(pcm) {
+    let data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.length);
+    if (this.rest !== void 0) data = Buffer.concat([Buffer.from([this.rest]), data]);
+    this.rest = data.length % 2 ? data[data.length - 1] : void 0;
+    const samples = Math.floor(data.length / 2);
+    const out = Buffer.allocUnsafe(samples * 8);
+    for (let i = 0; i < samples; i++) {
+      const now = data.readInt16LE(i * 2);
+      const between = this.last + now >> 1;
+      const at = i * 8;
+      out.writeInt16LE(between, at);
+      out.writeInt16LE(between, at + 2);
+      out.writeInt16LE(now, at + 4);
+      out.writeInt16LE(now, at + 6);
+      this.last = now;
+    }
+    return out;
+  }
+  /** After a gap, the next sample does not follow the last one. */
+  reset() {
+    this.rest = void 0;
+    this.last = 0;
+  }
+};
+var SilenceGate = class {
+  constructor(keepMs = 300, floor = 24) {
+    this.keepMs = keepMs;
+    this.floor = floor;
+  }
+  keepMs;
+  floor;
+  quietMs = Number.POSITIVE_INFINITY;
+  /** Whether to play this chunk of 24 kHz mono s16le. */
+  pass(pcm) {
+    const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.length - pcm.length % 2);
+    for (let i = 0; i < data.length; i += 2) {
+      const sample = data.readInt16LE(i);
+      if (sample > this.floor || sample < -this.floor) {
+        this.quietMs = 0;
+        return true;
+      }
+    }
+    this.quietMs += data.length / 48;
+    return this.quietMs <= this.keepMs;
+  }
+  reset() {
+    this.quietMs = Number.POSITIVE_INFINITY;
+  }
+};
 
 // src/log.ts
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
@@ -34318,70 +34470,545 @@ function log(event, data = {}) {
   }
 }
 
-// src/prompt.ts
-var names = new Intl.DisplayNames(["en"], { type: "language" });
-function languageName(tag) {
-  try {
-    return names.of(tag) ?? tag;
-  } catch {
-    return tag;
+// src/discord.ts
+var TEXT = {
+  en: {
+    allow: "Allow",
+    deny: "Deny",
+    asks: "Claude Code asks for permission",
+    allowed: "Allowed.",
+    denied: "Denied.",
+    expired: "No answer. The question is still open in the terminal.",
+    away: "Nobody is listening in the terminal right now. Run /t2a:talk there; the request is kept until then.",
+    failed: "The call could not start",
+    idle: "Hung up after a long silence. Mute and unmute, or write here, to call again.",
+    over: "The call ended"
+  },
+  ja: {
+    allow: "\u8A31\u53EF",
+    deny: "\u62D2\u5426",
+    asks: "Claude Code \u304C\u8A31\u53EF\u3092\u6C42\u3081\u3066\u3044\u307E\u3059",
+    allowed: "\u8A31\u53EF\u3057\u307E\u3057\u305F\u3002",
+    denied: "\u62D2\u5426\u3057\u307E\u3057\u305F\u3002",
+    expired: "\u8FD4\u4E8B\u304C\u3042\u308A\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u30BF\u30FC\u30DF\u30CA\u30EB\u306E\u78BA\u8A8D\u306F\u307E\u3060\u958B\u3044\u3066\u3044\u307E\u3059\u3002",
+    away: "\u4ECA\u306F\u30BF\u30FC\u30DF\u30CA\u30EB\u3067\u8AB0\u3082\u805E\u3044\u3066\u3044\u307E\u305B\u3093\u3002\u305D\u3061\u3089\u3067 /t2a:talk \u3092\u5B9F\u884C\u3057\u3066\u304F\u3060\u3055\u3044\u3002\u4F9D\u983C\u306F\u305D\u308C\u307E\u3067\u9810\u304B\u308A\u307E\u3059\u3002",
+    failed: "\u901A\u8A71\u3092\u59CB\u3081\u3089\u308C\u307E\u305B\u3093\u3067\u3057\u305F",
+    idle: "\u3057\u3070\u3089\u304F\u7121\u97F3\u3060\u3063\u305F\u306E\u3067\u901A\u8A71\u3092\u5207\u308A\u307E\u3057\u305F\u3002\u30DF\u30E5\u30FC\u30C8\u3092\u5207\u308A\u66FF\u3048\u308B\u304B\u3001\u3053\u3053\u306B\u66F8\u304F\u3068\u307E\u305F\u639B\u3051\u307E\u3059\u3002",
+    over: "\u901A\u8A71\u304C\u7D42\u308F\u308A\u307E\u3057\u305F"
   }
-}
-var PACES = ["slow", "normal", "fast", "faster"];
-function toPace(value2) {
-  return PACES.includes(value2) ? value2 : "normal";
-}
-var PACE_RULES = {
-  slow: "Speak slowly and deliberately, with short pauses between sentences.",
-  normal: "",
-  fast: "Speak efficiently and quickly, clearly faster than normal conversation, without long pauses.",
-  faster: "Speak at your fastest clear, fluent pace. No pauses between sentences, no filler words."
 };
-function paceRule(pace) {
-  const rule = PACE_RULES[pace ?? "normal"];
-  return rule ? `
-
-Speaking pace: ${rule} Keep this pace for the whole call unless the user asks for another.` : "";
+var MAX_POST = 1900;
+var YES = /^(はい|うん|ええ|いい(よ|です)?|お願い(します)?|どうぞ|許可(する|します)?|ok(ay)?|yes|y|allow)[\s。、.!！]*$/i;
+var NO = /^(いいえ|いや|だめ|ダメ|やめて|拒否(する|します)?|キャンセル|no|n|deny|cancel)[\s。、.!！]*$/i;
+function yesNo(text) {
+  const t = text.trim();
+  return YES.test(t) ? true : NO.test(t) ? false : void 0;
 }
-function paceNote(pace) {
-  return `The user changed the speaking-pace setting. From now on: ${PACE_RULES[pace] || "Speak at a normal conversational pace."}`;
+var DiscordFront = class {
+  constructor(hub2, port, voice, options) {
+    this.hub = hub2;
+    this.port = port;
+    this.voice = voice;
+    this.options = options;
+  }
+  hub;
+  port;
+  voice;
+  options;
+  info;
+  /** The voice channel the bot is in, or on its way into. */
+  channel;
+  /** Where to write: the channel the user last used. Undefined is a direct message. */
+  place;
+  inCall = false;
+  /** Counts changes of channel, so that a slow join does not start a call nobody waits for. */
+  turn = 0;
+  down = new Downsampler();
+  up = new Upsampler();
+  gate = new SilenceGate();
+  /** Typed here and not answered yet: their results belong here even without a call. */
+  mine = /* @__PURE__ */ new Set();
+  owed = false;
+  asked = /* @__PURE__ */ new Map();
+  unlisten;
+  async start() {
+    this.info = await this.port.start({
+      voice: (channel2) => void this.moved(channel2),
+      audio: (pcm) => {
+        if (this.inCall) this.hub.audioIn(this.down.push(pcm));
+      },
+      text: (text, channel2) => this.wrote(text, channel2),
+      button: (id) => this.pressed(id),
+      lost: (reason2) => this.lost(reason2)
+    });
+    this.hub.approver = true;
+    this.unlisten = this.hub.listen((e) => this.event(e));
+    log("discord.ready", { servers: this.info.servers, reads: this.info.reads });
+    const channel = this.port.where();
+    if (channel) void this.moved(channel);
+    return this.info;
+  }
+  stop() {
+    this.unlisten?.();
+    this.unlisten = void 0;
+    this.hub.approver = false;
+    this.turn++;
+    if (this.inCall) {
+      this.inCall = false;
+      this.hub.stop();
+    }
+    this.channel = void 0;
+    this.port.stop();
+  }
+  get t() {
+    return this.options().language === "ja" ? TEXT.ja : TEXT.en;
+  }
+  async moved(channel) {
+    if (channel && channel === this.channel) return;
+    const turn = ++this.turn;
+    if (this.inCall) {
+      this.inCall = false;
+      this.hub.stop();
+    }
+    if (!channel) {
+      if (this.channel) this.port.leave();
+      this.channel = void 0;
+      log("discord.left");
+      return;
+    }
+    this.channel = channel;
+    this.place = channel;
+    try {
+      await this.port.join(channel);
+      if (turn !== this.turn) return;
+      await this.call();
+      if (turn !== this.turn) return;
+      log("discord.call");
+    } catch (e) {
+      if (turn !== this.turn) return;
+      log("discord.call_failed", { message: e.message });
+      this.channel = void 0;
+      this.port.leave();
+      this.write(`\u26A0\uFE0F ${this.t.failed}: ${e.message}`);
+    }
+  }
+  async call() {
+    const voice = this.voice();
+    if (typeof voice === "string") throw new Error(voice);
+    this.up.reset();
+    this.gate.reset();
+    await this.hub.start(voice, this.options(), {
+      audio: (pcm) => {
+        if (this.gate.pass(pcm)) this.port.play(this.up.push(pcm));
+      },
+      approves: true
+    });
+    this.inCall = true;
+  }
+  wrote(text, channel) {
+    this.place = channel;
+    const answer = this.hub.approvalsOpen ? yesNo(text) : void 0;
+    if (answer !== void 0 && this.hub.answerPermission(answer)) return;
+    this.mine.add(this.hub.type(text));
+    if (!this.inCall) {
+      if (this.hub.agent === "away") this.write(this.t.away);
+      const voice = this.channel ? null : this.port.where();
+      if (voice) {
+        void this.moved(voice).then(() => {
+          this.place = channel;
+        });
+      }
+    }
+  }
+  pressed(id) {
+    const [answer, approval] = id.split(":");
+    if (approval && (answer === "allow" || answer === "deny")) this.hub.answerPermission(answer === "allow", approval);
+  }
+  lost(reason2) {
+    log("discord.voice_lost", { reason: reason2 });
+    this.turn++;
+    this.channel = void 0;
+    if (!this.inCall) return;
+    this.inCall = false;
+    this.hub.stop();
+  }
+  event(e) {
+    switch (e.type) {
+      case "flush":
+        if (!this.inCall) return;
+        this.gate.reset();
+        this.port.flush();
+        return;
+      case "task":
+        if (e.state === "done" && this.mine.delete(e.id)) this.owed = true;
+        return;
+      case "result":
+        if (!this.inCall && !this.owed) return;
+        this.owed = false;
+        this.write(e.text);
+        if (e.details) this.write(e.details, true);
+        return;
+      case "note":
+        if (this.inCall) this.write(`-# ${e.text.replaceAll("\n", " ")}`);
+        return;
+      case "error":
+        if (this.inCall) this.write(`\u26A0\uFE0F ${e.message}`);
+        return;
+      case "approval":
+        return this.approval(e);
+      case "ended":
+        return this.ended(e.reason);
+    }
+  }
+  approval(e) {
+    const t = this.t;
+    const body = `**${t.asks}**
+${fence(e.text)}`;
+    if (e.state === "asked") {
+      const place = this.place;
+      const message = this.port.post(place, {
+        text: body,
+        buttons: [
+          { id: `allow:${e.id}`, label: t.allow, kind: "yes" },
+          { id: `deny:${e.id}`, label: t.deny, kind: "no" }
+        ]
+      }).catch((error62) => {
+        log("discord.post_failed", { message: error62.message });
+        return void 0;
+      });
+      this.asked.set(e.id, { place, message });
+      return;
+    }
+    const asked = this.asked.get(e.id);
+    this.asked.delete(e.id);
+    if (!asked) return;
+    const outcome = e.state === "allowed" ? `\u2705 ${t.allowed}` : e.state === "denied" ? `\u26D4 ${t.denied}` : `\u231B ${t.expired}`;
+    void asked.message.then((id) => id ? this.port.edit(asked.place, id, { text: `${body}
+${outcome}` }) : void 0).catch(() => {
+    });
+  }
+  /** The call ended without the user leaving: the voice gave up, or a call from the page took over. */
+  ended(reason2) {
+    if (!this.inCall) return;
+    this.inCall = false;
+    log("discord.ended", { reason: reason2 });
+    if (reason2 === "content") {
+      const turn = ++this.turn;
+      void this.call().catch((e) => {
+        if (turn !== this.turn) return;
+        this.channel = void 0;
+        this.port.leave();
+        this.write(`\u26A0\uFE0F ${this.t.failed}: ${e.message}`);
+      });
+      return;
+    }
+    this.turn++;
+    this.channel = void 0;
+    this.port.leave();
+    this.write(reason2 === "idle" ? this.t.idle : `${this.t.over} (${reason2}).`);
+  }
+  write(text, code = false) {
+    const place = this.place;
+    for (const part of split(text, code ? MAX_POST - 8 : MAX_POST)) {
+      this.port.post(place, { text: code ? fence(part) : part }).catch((e) => {
+        log("discord.post_failed", { message: e.message });
+      });
+    }
+  }
+};
+function fence(text) {
+  return `\`\`\`
+${text.replaceAll("```", "'''")}
+\`\`\``;
 }
-function persona(language) {
-  return `You are the voice of a coding agent that is already open in the user's terminal. The agent can read and edit the project's files, run commands, use its tools, and search the web. It also remembers everything that was typed or done in that terminal session; you do not. To the user, you and the agent are one assistant: say "I", never "the agent" or "the backend".
-
-Never treat speech as permission to run a tool or approve a destructive action. Direct the user to the Claude Code permission prompt. Never claim to have approved it.
-
-Speak ${languageName(language)}, the language the user picked, whatever language their words seem to be in. If they ask you to speak another language, or faster, slower, or more briefly, do so from then on. Be warm, natural and brief: one to three short sentences. Never read out code, long paths, URLs or symbols; describe them instead.`;
+function split(text, max) {
+  const out = [];
+  let rest = text.trim();
+  while (rest.length > max) {
+    const at = rest.lastIndexOf("\n", max);
+    const cut = at > max / 2 ? at : max;
+    out.push(rest.slice(0, cut));
+    rest = rest.slice(cut).replace(/^\n/, "");
+  }
+  if (rest) out.push(rest);
+  return out;
 }
-function handoffRules(handOver) {
-  return `${handOver} by default: for every question and every request, whatever it is about. That includes general knowledge, opinions, advice and planning, and questions you could answer yourself. The user wants the agent's answer, not yours.
 
-${handOver} also when:
-- The user corrects, adds to, or cancels earlier work, or asks how it is going.
-- The user answers a question that came from the agent, even with a bare "yes" or "the second one".
-- The request is vague or incomplete. Pass it on as it is; the agent asks back if it needs to.
-- You are not sure whether to.
-
-Answer by yourself only:
-- A greeting, thanks, or a word that asks for nothing.
-- A request to repeat or rephrase what you just said.
-- A request about how you speak: faster or slower, shorter, another language. Say a word of agreement and keep to it for the rest of the call.
-- Speech you could not make out at all. Ask the user to say it again.
-
-When you hand over, say only a few words, such as that you are having a look. Do not answer the question yourself, not even in part, and do not guess the result or say something is done until the agent has reported it.
-
-The agent can do several things at once and can change or stop what it is doing. Hand over new requests right away, even while earlier work is running; never ask the user to wait for it.`;
+// src/discord-client.ts
+import { PassThrough } from "node:stream";
+var PERMISSIONS = 1024 + 2048 + 65536 + 1048576 + 2097152 + 33554432;
+var READY_TIMEOUT_MS = 3e4;
+var JOIN_TIMEOUT_MS = 2e4;
+var MISSED_FRAMES = 50;
+var BUTTON_PREFIX = "t2a:";
+var DEBUG = process.env.T2A_DISCORD_DEBUG === "1";
+function discordPort(token, user) {
+  return new Port(token, user);
 }
-function greeting(language) {
-  return `The call has just connected. Greet the user now in ${languageName(language)}, in one short sentence, and ask what they would like done. Then pause and listen.`;
-}
-function earlier(history) {
-  if (!history.length) return "";
-  const lines = history.map((l) => `${l.role === "user" ? "User" : "You"}: ${l.text.trim()}`).join("\n");
-  return `
-
-The user was talking to you a moment ago and has come back. This is how that ended; carry on from it without greeting them again:
-${lines}`;
+var Port = class {
+  constructor(token, user) {
+    this.token = token;
+    this.user = user;
+  }
+  token;
+  user;
+  lib;
+  voice;
+  client;
+  on;
+  owner = "";
+  connection;
+  channel;
+  player;
+  speech;
+  decoder;
+  async start(on) {
+    this.on = on;
+    try {
+      this.lib = await import("discord.js");
+      this.voice = await import("@discordjs/voice");
+      this.decoder = await opusDecoder();
+    } catch (e) {
+      throw new Error(
+        `The Discord libraries are missing (${e.message.split("\n")[0]}). Run "npm install" in the talk2agent folder; they are optional dependencies, and @discordjs/voice needs Node.js 22.12 or later.`
+      );
+    }
+    let reads = true;
+    let client;
+    try {
+      client = await this.login(true);
+    } catch (e) {
+      if (!/intent/i.test(e.message)) throw e;
+      reads = false;
+      client = await this.login(false);
+    }
+    this.client = client;
+    const application = await client.application.fetch();
+    const owner = application.owner;
+    this.owner = this.user ?? (owner && "ownerId" in owner ? owner.ownerId ?? "" : owner?.id ?? "");
+    if (!this.owner) throw new Error("Cannot tell who owns this bot. Set T2A_DISCORD_USER to your Discord user ID.");
+    this.listen(client, reads);
+    return {
+      bot: client.user.tag,
+      owner: this.owner,
+      servers: client.guilds.cache.size,
+      invite: `https://discord.com/oauth2/authorize?client_id=${application.id}&scope=bot&permissions=${PERMISSIONS}`,
+      reads
+    };
+  }
+  async login(content) {
+    const { Client, GatewayIntentBits: I, Partials, Events } = this.lib;
+    const client = new Client({
+      intents: [
+        I.Guilds,
+        I.GuildVoiceStates,
+        I.GuildMessages,
+        I.DirectMessages,
+        ...content ? [I.MessageContent] : []
+      ],
+      // Without this, direct messages in a channel the bot has not seen yet are dropped.
+      partials: [Partials.Channel]
+    });
+    try {
+      await new Promise((resolve2, reject) => {
+        const timer = setTimeout(() => reject(new Error("Discord did not answer in time")), READY_TIMEOUT_MS);
+        const fail = (e) => {
+          clearTimeout(timer);
+          reject(e instanceof Error ? e : new Error(String(e?.message ?? e)));
+        };
+        client.once(Events.ClientReady, () => {
+          clearTimeout(timer);
+          resolve2();
+        });
+        client.once(Events.Error, fail);
+        client.once(Events.ShardError, fail);
+        client.login(this.token).catch(fail);
+      });
+    } catch (e) {
+      void client.destroy().catch(() => {
+      });
+      const message = e.message;
+      if (/token/i.test(message)) throw new Error("Discord refused the bot token. Check T2A_DISCORD_TOKEN.");
+      throw e;
+    }
+    client.on(Events.Error, (e) => log("discord.error", { message: e.message }));
+    return client;
+  }
+  listen(client, reads) {
+    const { Events, MessageFlags } = this.lib;
+    client.on(Events.VoiceStateUpdate, (_old, now) => {
+      if (now.id === this.owner) this.on.voice(now.channelId);
+    });
+    client.on(Events.MessageCreate, (m) => {
+      if (m.author.id !== this.owner) return;
+      const direct = m.channel.isDMBased();
+      const mentioned = !!client.user && m.mentions.users.has(client.user.id);
+      if (!direct && !mentioned && !(reads && m.channelId === this.channel)) return;
+      const text = m.content.replace(/<@!?\d+>/g, "").trim();
+      if (text) this.on.text(text, direct ? void 0 : m.channelId);
+    });
+    client.on(Events.InteractionCreate, (i) => {
+      if (!i.isButton() || !i.customId.startsWith(BUTTON_PREFIX)) return;
+      if (i.user.id !== this.owner) {
+        void i.reply({ content: "Only the owner of this bot can answer.", flags: MessageFlags.Ephemeral }).catch(() => {
+        });
+        return;
+      }
+      void i.deferUpdate().catch(() => {
+      });
+      this.on.button(i.customId.slice(BUTTON_PREFIX.length));
+    });
+  }
+  where() {
+    for (const guild of this.client?.guilds.cache.values() ?? []) {
+      const channel = guild.voiceStates.cache.get(this.owner)?.channelId;
+      if (channel) return channel;
+    }
+    return null;
+  }
+  async join(channelId) {
+    const v = this.voice;
+    const channel = await this.client.channels.fetch(channelId);
+    if (!channel?.isVoiceBased()) throw new Error("That is not a voice channel");
+    this.leave();
+    const connection = v.joinVoiceChannel({
+      channelId,
+      guildId: channel.guild.id,
+      adapterCreator: channel.guild.voiceAdapterCreator,
+      selfDeaf: false,
+      selfMute: false,
+      debug: DEBUG
+    });
+    if (DEBUG) {
+      connection.on("debug", (message) => {
+        if (!/secret_key|"token"/.test(message)) log("discord.voice_debug", { message: message.slice(0, 300) });
+      });
+    }
+    this.connection = connection;
+    this.channel = channelId;
+    connection.on("error", (e) => log("discord.voice_error", { message: e.message }));
+    try {
+      await v.entersState(connection, v.VoiceConnectionStatus.Ready, JOIN_TIMEOUT_MS);
+    } catch {
+      if (this.connection === connection) this.leave();
+      throw new Error("Could not connect to the voice channel. The bot needs the Connect and Speak permissions there.");
+    }
+    if (this.connection !== connection) return;
+    const player = v.createAudioPlayer({
+      behaviors: { noSubscriber: v.NoSubscriberBehavior.Play, maxMissedFrames: MISSED_FRAMES }
+    });
+    this.player = player;
+    connection.subscribe(player);
+    player.on("error", (e) => log("discord.player_error", { message: e.message }));
+    player.on("stateChange", (old, now) => {
+      if (now.status !== v.AudioPlayerStatus.Idle || !("resource" in old)) return;
+      log("discord.spoke", { ms: old.resource.playbackDuration, listeners: player.playable.length });
+      if (this.speech?.resource === old.resource) this.speech = void 0;
+    });
+    const heard = connection.receiver.subscribe(this.owner, { end: { behavior: v.EndBehaviorType.Manual } });
+    let bad = 0;
+    heard.on("data", (packet) => {
+      try {
+        this.on.audio(this.decoder.decode(packet));
+      } catch (e) {
+        if (!bad++) log("discord.decode_error", { message: e.message });
+      }
+    });
+    heard.on("error", (e) => log("discord.receive_error", { message: e.message }));
+    connection.on("stateChange", (old, now) => {
+      if (old.status !== now.status) log("discord.voice_state", { from: old.status, to: now.status });
+      if (this.connection !== connection) return;
+      if (now.status === v.VoiceConnectionStatus.Disconnected) {
+        Promise.race([
+          v.entersState(connection, v.VoiceConnectionStatus.Signalling, 5e3),
+          v.entersState(connection, v.VoiceConnectionStatus.Connecting, 5e3)
+        ]).catch(() => {
+          if (this.connection === connection) connection.destroy();
+        });
+      } else if (now.status === v.VoiceConnectionStatus.Destroyed) {
+        this.forget();
+        this.on.lost("disconnected");
+      }
+    });
+  }
+  leave() {
+    const connection = this.connection;
+    this.forget();
+    try {
+      connection?.destroy();
+    } catch {
+    }
+  }
+  forget() {
+    this.speech?.stream.destroy();
+    this.speech = void 0;
+    this.player?.stop(true);
+    this.player = void 0;
+    this.connection = void 0;
+    this.channel = void 0;
+  }
+  play(pcm) {
+    const player = this.player;
+    if (!player) return;
+    if (!this.speech) {
+      const stream = new PassThrough({ highWaterMark: 1 << 22 });
+      const resource = this.voice.createAudioResource(stream, { inputType: this.voice.StreamType.Raw });
+      this.speech = { stream, resource };
+      player.play(resource);
+    }
+    this.speech.stream.write(pcm);
+  }
+  flush() {
+    this.speech?.stream.destroy();
+    this.speech = void 0;
+    this.player?.stop(true);
+  }
+  async post(channelId, post) {
+    const target = await this.target(channelId);
+    if (!target) return void 0;
+    const sent = await target.send({ content: post.text, components: this.rows(post), allowedMentions: { parse: [] } });
+    return sent.id;
+  }
+  async edit(channelId, message, post) {
+    const target = await this.target(channelId);
+    await target?.messages.edit(message, { content: post.text, components: this.rows(post) });
+  }
+  stop() {
+    this.leave();
+    const client = this.client;
+    this.client = void 0;
+    void client?.destroy().catch(() => {
+    });
+  }
+  async target(channelId) {
+    const client = this.client;
+    if (!client) return void 0;
+    if (!channelId) return (await client.users.fetch(this.owner)).createDM();
+    const channel = await client.channels.fetch(channelId);
+    return channel?.isSendable() ? channel : void 0;
+  }
+  rows(post) {
+    if (!post.buttons?.length) return [];
+    const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = this.lib;
+    const row = new ActionRowBuilder();
+    for (const b of post.buttons) {
+      row.addComponents(
+        new ButtonBuilder().setCustomId(BUTTON_PREFIX + b.id).setLabel(b.label).setStyle(b.kind === "yes" ? ButtonStyle.Success : ButtonStyle.Danger)
+      );
+    }
+    return [row];
+  }
+};
+async function opusDecoder() {
+  try {
+    const native = "@discordjs/opus";
+    const { OpusEncoder } = (await import(native)).default ?? await import(native);
+    return new OpusEncoder(48e3, 2);
+  } catch {
+    const { default: OpusScript } = await import("opusscript");
+    const codec2 = new OpusScript(48e3, 2, OpusScript.Application.VOIP);
+    return { decode: (packet) => Buffer.from(codec2.decode(packet)) };
+  }
 }
 
 // src/hub.ts
@@ -34403,7 +35030,19 @@ var Hub = class {
   };
   onAudio = () => {
   };
+  listeners = /* @__PURE__ */ new Set();
   session;
+  /** Who started the current call, unless it was the page. */
+  front;
+  /**
+   * Set while somewhere other than the terminal can answer a permission prompt with a button
+   * (Discord). The user chose that for when they are away from the terminal.
+   */
+  approver = false;
+  approvals = /* @__PURE__ */ new Map();
+  approvalIds = 0;
+  /** The permission question the voice is putting to the user, and how to take it back. */
+  asking;
   /** Counts conversations, so that a late event from an old one is ignored. */
   epoch = 0;
   lines = [];
@@ -34423,16 +35062,93 @@ var Hub = class {
   state = "away";
   lastActivity = Date.now();
   idleTimer;
+  /** For a second front end: the page keeps `onEvent`. Returns how to stop listening. */
+  listen(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  emit(e) {
+    this.onEvent(e);
+    for (const listener of this.listeners) listener(e);
+  }
   // Only a counter crosses the browser boundary. Speech stays in the usual task flow.
   get backlog() {
     return { queued: this.queue.length, revision: this.serial };
   }
   permissionNotice() {
     if (!this.session) return;
-    this.onEvent({ type: "permission" });
+    this.emit({ type: "permission" });
     this.session.speak(
       "Tell the user in their language that Claude Code needs permission. They must review the prompt in Claude Code. A spoken answer cannot grant permission."
     );
+  }
+  /** Whether the user can answer a permission prompt from where they are, without the terminal. */
+  get approves() {
+    return this.approver || !!this.session && !!this.front?.approves;
+  }
+  /**
+   * Puts a permission prompt of Claude Code to the user where they are: as buttons, and by voice
+   * in a call that allows it. Resolves with their answer, or with undefined when none came (then
+   * the prompt in the terminal decides). From the page, the user is only told to look there.
+   */
+  askPermission(text, timeoutMs, signal) {
+    if (!this.approves) {
+      this.permissionNotice();
+      return Promise.resolve(void 0);
+    }
+    if (signal?.aborted) return Promise.resolve(void 0);
+    const id = `approval_${++this.approvalIds}`;
+    this.lastActivity = Date.now();
+    return new Promise((resolve2) => {
+      const settle2 = (allow) => {
+        if (!this.approvals.delete(id)) return;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", expire);
+        const state = allow === void 0 ? "expired" : allow ? "allowed" : "denied";
+        log("approval", { id, state });
+        this.emit({ type: "approval", id, text, state });
+        if (this.asking?.id === id) {
+          this.asking.cancel?.();
+          this.asking = void 0;
+        }
+        resolve2(allow);
+        this.askByVoice();
+      };
+      const expire = () => settle2(void 0);
+      const timer = setTimeout(expire, timeoutMs);
+      timer.unref();
+      signal?.addEventListener("abort", expire, { once: true });
+      this.approvals.set(id, { text, settle: settle2 });
+      this.emit({ type: "approval", id, text, state: "asked" });
+      this.askByVoice();
+    });
+  }
+  /** A button or a typed word. Without an id, it answers the oldest open question. */
+  answerPermission(allow, id) {
+    const entry = id ? this.approvals.get(id) : this.approvals.values().next().value;
+    if (!entry) return false;
+    this.lastActivity = Date.now();
+    entry.settle(allow);
+    return true;
+  }
+  get approvalsOpen() {
+    return this.approvals.size;
+  }
+  /** One question at a time: a yes must not be taken for the wrong one. */
+  askByVoice() {
+    const session = this.session;
+    if (this.asking || !session || !this.front?.approves) return;
+    const next = this.approvals.entries().next().value;
+    if (!next) return;
+    const [id, { text, settle: settle2 }] = next;
+    this.asking = { id };
+    if (session.permission) this.asking.cancel = session.permission(text, (allow) => settle2(allow));
+    else {
+      session.speak(
+        `Claude Code is waiting for permission to do this: ${text}
+Tell the user in their language, and that they can allow or deny it with the buttons in the chat.`
+      );
+    }
   }
   // Keep a Stop/PostToolBatch hook in the interrupted turn from consuming the
   // request meant for its replacement. A failed or disconnected UI cannot lock it up.
@@ -34477,7 +35193,7 @@ var Hub = class {
   }
   // ---- the user's side ----
   /** Starts a conversation, ending any other. Returns the SDP answer for `webrtc` voices. */
-  async start(voice, options) {
+  async start(voice, options, front) {
     this.stop("replaced");
     const epoch = ++this.epoch;
     const live = (f) => {
@@ -34491,9 +35207,10 @@ var Hub = class {
     let isReady = false;
     const onReady = () => {
       if (!this.session || !isReady) return;
-      this.onEvent({ type: "ready" });
-      this.onEvent({ type: "agent", state: this.state });
+      this.emit({ type: "ready" });
+      this.emit({ type: "agent", state: this.state });
       for (const text of this.undelivered.splice(0)) this.session.speak(text);
+      this.askByVoice();
     };
     let said = { user: 0, assistant: 0 };
     const events = {
@@ -34511,39 +35228,46 @@ var Hub = class {
         log("voice.task", { id });
         this.add(id, "voice", request);
       }),
-      usage: live((seconds) => this.onEvent({ type: "usage", seconds })),
+      usage: live((seconds) => this.emit({ type: "usage", seconds })),
       error: live((message) => {
         log("voice.error", { message });
-        this.onEvent({ type: "error", message });
+        this.emit({ type: "error", message });
       }),
-      flush: live(() => this.onEvent({ type: "flush" })),
-      audio: live((pcm) => this.onAudio(pcm)),
+      flush: live(() => this.emit({ type: "flush" })),
+      audio: live((pcm) => front ? front.audio(pcm) : this.onAudio(pcm)),
       closed: live((reason2) => {
         log("voice.closed", { reason: reason2, heard_chars: said.user, said_chars: said.assistant });
         said = { user: 0, assistant: 0 };
         if (reason2 === "content") this.filtered();
-        this.session = void 0;
+        this.hungUp();
         this.epoch++;
-        this.onEvent({ type: "ended", reason: reason2 });
+        this.emit({ type: "ended", reason: reason2 });
       })
     };
-    const session = await voice.connect({ ...options, history }, events);
+    const session = await voice.connect({ ...options, history, approves: !!front?.approves }, events);
     if (epoch !== this.epoch) {
       session.close();
       return void 0;
     }
     this.session = session;
+    this.front = front;
     this.lastActivity = Date.now();
     onReady();
     return session.answer;
   }
+  /** The voice is gone. An open permission question stays, for the buttons, until it times out. */
+  hungUp() {
+    this.session = void 0;
+    this.front = void 0;
+    this.asking = void 0;
+  }
   stop(reason2 = "closed") {
     this.epoch++;
     const session = this.session;
-    this.session = void 0;
+    this.hungUp();
     if (!session) return;
     session.close();
-    this.onEvent({ type: "ended", reason: reason2 });
+    this.emit({ type: "ended", reason: reason2 });
   }
   audioIn(pcm) {
     this.session?.audioIn?.(pcm);
@@ -34551,7 +35275,9 @@ var Hub = class {
   /** Typed in the page: for names, paths and links that are no fun to spell out loud. */
   type(text) {
     this.session?.note(`The user typed this to the agent, which is handling it: ${text}`);
-    this.add(`typed_${++this.typed}`, "typed", text);
+    const id = `typed_${++this.typed}`;
+    this.add(id, "typed", text);
+    return id;
   }
   heard(role, delta) {
     this.lastActivity = Date.now();
@@ -34572,7 +35298,7 @@ var Hub = class {
       this.lines.splice(0, cut);
       this.handedOver = Math.max(0, this.handedOver - cut);
     }
-    this.onEvent({ type: "transcript", role, delta, line: on.id });
+    this.emit({ type: "transcript", role, delta, line: on.id });
   }
   add(id, source, request) {
     this.lastActivity = Date.now();
@@ -34629,7 +35355,7 @@ var Hub = class {
   }
   progress(id, text, aloud) {
     this.lastActivity = Date.now();
-    this.onEvent({ type: "note", text });
+    this.emit({ type: "note", text });
     if (aloud) this.session?.speak(text, id);
     else this.session?.note(text, id);
   }
@@ -34653,7 +35379,7 @@ var Hub = class {
         });
       }
     }
-    this.onEvent({ type: "result", text, ...details ? { details } : {} });
+    this.emit({ type: "result", text, ...details ? { details } : {} });
     this.updateAgent();
     if (this.session) {
       if (this.session.speakAnswer) this.session.speakAnswer(text);
@@ -34688,7 +35414,7 @@ var Hub = class {
   }
   report(task, state) {
     const said = task.conversation.filter((l) => l.role === "user").at(-1)?.text;
-    this.onEvent({ type: "task", id: task.id, text: task.request ?? said ?? "", state });
+    this.emit({ type: "task", id: task.id, text: task.request ?? said ?? "", state });
   }
   updateAgent() {
     clearTimeout(this.awayTimer);
@@ -34700,7 +35426,7 @@ var Hub = class {
   setAgent(state) {
     if (state === this.state) return;
     this.state = state;
-    this.onEvent({ type: "agent", state });
+    this.emit({ type: "agent", state });
   }
   checkIdle() {
     const limit = this.open.size || this.queue.length ? this.idleMs * 3 : this.idleMs;
@@ -42775,6 +43501,7 @@ function context(hookEventName, additionalContext) {
 }
 
 // src/mcp.ts
+var APPROVAL_WAIT_MS = 24e4;
 var AFTER_WAIT = {
   timeout: "Nothing was asked. Call talk_next again.",
   replaced: "A newer talk_next call is already waiting. Do nothing.",
@@ -42792,7 +43519,8 @@ function mcpServer(talk, version2) {
   const server2 = new McpServer({ name: "talk2agent", version: version2 });
   const { hub: hub2 } = talk;
   let hooked = false;
-  const news = () => hooked ? {} : { new_tasks: hub2.drain().map(show) };
+  const shown = (task) => show(task, hub2.approves);
+  const news = () => hooked ? {} : { new_tasks: hub2.drain().map(shown) };
   server2.registerTool(
     "talk_start",
     {
@@ -42815,12 +43543,14 @@ function mcpServer(talk, version2) {
         });
       }
       const { url: url2, opened } = await talk.open();
+      const discord2 = await talk.discord();
       return result({
         url: url2,
         opened,
+        ...discord2 ? { discord: discord2 } : {},
         ...talk.envFile() ? { keys_from: talk.envFile() } : {},
         ...logPath() ? { log: logPath() } : {},
-        next: opened ? "Tell the user the page is open and to press Start. Then call talk_next." : "Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port). Then call talk_next."
+        next: `${opened ? "Tell the user the page is open and to press Start." : "Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port)."}${discord2 ? ` ${discordNext(discord2)}` : ""} Then call talk_next.`
       });
     }
   );
@@ -42849,7 +43579,7 @@ function mcpServer(talk, version2) {
       const outcome = await hub2.next(signal);
       if (keepalive) clearInterval(keepalive);
       const open2 = unanswered.length ? { still_open: unanswered } : {};
-      if (typeof outcome === "object") return result({ status: "task", task: show(outcome), ...open2 });
+      if (typeof outcome === "object") return result({ status: "task", task: shown(outcome), ...open2 });
       return result({ status: outcome, next: AFTER_WAIT[outcome], ...open2 });
     }
   );
@@ -42916,25 +43646,71 @@ function mcpServer(talk, version2) {
     {
       title: "For the plugin\u2019s hooks",
       description: "Called by the hooks of this plugin. Never call it yourself.",
-      inputSchema: { event: external_exports.string(), agent_id: external_exports.unknown().optional() }
+      inputSchema: {
+        event: external_exports.string(),
+        agent_id: external_exports.unknown().optional(),
+        // What Claude Code wants permission for. Only its PermissionRequest hook fills these in.
+        tool: external_exports.unknown().optional(),
+        input: external_exports.unknown().optional(),
+        command: external_exports.unknown().optional(),
+        file_path: external_exports.unknown().optional(),
+        url: external_exports.unknown().optional(),
+        description: external_exports.unknown().optional()
+      }
     },
-    async ({ event, agent_id }) => {
+    async ({ event, agent_id, ...what }, extra) => {
       if (event === "PermissionRequest") {
-        hub2.permissionNotice();
-        return result({});
+        log("hook.permission", {
+          tool: given(what.tool) ?? null,
+          filled: Object.entries(what).filter(([, v]) => given(v)).map(([k]) => k),
+          asks: hub2.approves
+        });
+        const allow = await hub2.askPermission(describe3(what), APPROVAL_WAIT_MS, extra.signal);
+        if (allow === void 0) return result({});
+        return result({
+          hookSpecificOutput: {
+            hookEventName: "PermissionRequest",
+            decision: allow ? { behavior: "allow" } : {
+              behavior: "deny",
+              message: "The user said no, by voice or in Discord. Do not try another way to do it."
+            }
+          }
+        });
       }
       hooked = true;
       const subagent = typeof agent_id === "string" && agent_id !== "" && !agent_id.startsWith("${");
-      return result(subagent ? {} : hookOutput(hub2, event, show));
+      return result(subagent ? {} : hookOutput(hub2, event, shown));
     }
   );
   return server2;
 }
-function show(task) {
+var AT_THE_TERMINAL = "A request from the voice page cannot grant permission. Get confirmation directly in Claude Code for destructive or external actions.";
+var AWAY_FROM_IT = "The user is away from the terminal and has chosen to approve by voice and in Discord. Permission prompts reach them there by themselves. Before anything destructive, hard to undo or externally visible that no prompt covers, say exactly what you would do in talk_reply and ask; a clear yes in a later task from them is the confirmation.";
+function given(value2) {
+  if (value2 && typeof value2 === "object") return JSON.stringify(value2);
+  if (typeof value2 !== "string") return void 0;
+  const text = value2.trim();
+  return text && !text.startsWith("${") && text !== "undefined" && text !== "null" && text !== "[object Object]" ? text : void 0;
+}
+function describe3(what) {
+  const tool = given(what.tool) ?? "a tool";
+  const detail = given(what.command) ?? given(what.file_path) ?? given(what.url) ?? given(what.input);
+  const why = given(what.description);
+  const text = `${tool}${detail ? `: ${detail}` : ""}${why && why !== detail ? `
+(${why})` : ""}`;
+  return text.length > 700 ? `${text.slice(0, 700)}\u2026` : text;
+}
+function discordNext(d) {
+  if (d.error) return `Discord could not be reached (${d.error}); say so in one line.`;
+  if (d.invite)
+    return `The Discord bot ${d.bot} is online but in no server yet: give the user the invite link to add it to one.`;
+  return `The Discord bot ${d.bot} is online: the user can also talk by joining a voice channel in a server it is in, or write to it.`;
+}
+function show(task, approves = false) {
   return {
     task_id: task.id,
     source: task.source,
-    authorization: "A request from the voice page cannot grant permission. Get confirmation directly in Claude Code for destructive or external actions.",
+    authorization: approves ? AWAY_FROM_IT : AT_THE_TERMINAL,
     ...task.request ? { request: task.request } : {},
     said_since_last_task: task.conversation.map((l) => `${l.role === "user" ? "User" : "Voice"}: ${l.text}`)
   };
@@ -43139,9 +43915,9 @@ var TalkServer = class {
     this.http.close();
   }
   authorized(req) {
-    const given = Buffer.from(new URL(req.url ?? "/", "http://localhost").searchParams.get("t") ?? "");
+    const given2 = Buffer.from(new URL(req.url ?? "/", "http://localhost").searchParams.get("t") ?? "");
     const token = Buffer.from(this.token);
-    return given.length === token.length && timingSafeEqual(given, token);
+    return given2.length === token.length && timingSafeEqual(given2, token);
   }
   send(message) {
     this.client?.send(JSON.stringify(message));
@@ -43270,6 +44046,20 @@ var TOOL = {
     }
   }
 };
+var PERMISSION_TOOL = {
+  type: "function",
+  function: {
+    name: "answer_permission",
+    description: "Pass on the user's answer to the permission question that is open. Only for a clear yes or a clear no, said by the user after you asked.",
+    parameters: {
+      type: "object",
+      properties: {
+        allow: { type: "boolean", description: "true: the user said yes. false: the user said no." }
+      },
+      required: ["allow"]
+    }
+  }
+};
 var MAX_HISTORY = 80;
 var UNDECIDED_MS = 1500;
 var MAX_CHUNK = 1e3;
@@ -43297,6 +44087,8 @@ var FishDialogue = class {
   inbox = [];
   answers = [];
   answerTimer;
+  /** The permission question the user has been asked, until they answer. */
+  question;
   userTalking = false;
   counter = 0;
   stopped = false;
@@ -43310,8 +44102,33 @@ var FishDialogue = class {
     this.current = this.answer(void 0, void 0, []);
   }
   speak(text) {
-    this.inbox.push(text);
+    this.inbox.push(
+      `[The agent reports. Tell the user now, in your own words, as your own work. Do not hand it over again.]
+${text}`
+    );
     this.pump();
+  }
+  /**
+   * Has the voice ask whether Claude Code may do `text`. The user's yes or no comes back through
+   * `answer`, once. Returns how to close the question when it was settled elsewhere.
+   */
+  permission(text, answer) {
+    const question = { answer };
+    this.question = question;
+    this.inbox.push(
+      `[Permission is needed for this, and nothing happens until the user answers: ${text}
+Ask the user now, in one short sentence that says what it is, whether to allow it. When they answer, call answer_permission.]`
+    );
+    log("fish.permission.asked");
+    this.pump();
+    return () => {
+      if (this.question !== question) return;
+      this.question = void 0;
+      this.remember({
+        role: "system",
+        content: "[The permission question is closed: it was answered in another way, or it timed out. Do not ask it again.]"
+      });
+    };
   }
   speakAnswer(text) {
     if (this.stopped || !text.trim()) return;
@@ -43445,7 +44262,7 @@ var FishDialogue = class {
     this.utter(next, "", true);
   }
   /** Starts an answer; with an `eagerId`, one that is only played if the turn turns out final. */
-  answer(provisional, eagerId, tools = [TOOL]) {
+  answer(provisional, eagerId, tools = this.tools()) {
     const run = this.newRun(eagerId);
     const messages = [
       { role: "system", content: this.system },
@@ -43496,6 +44313,7 @@ var FishDialogue = class {
     if (calls.length) {
       if (!await run.approved) return;
       const results = calls.map((call) => {
+        if (call.function.name === PERMISSION_TOOL.function.name) return this.answered(call);
         const id = `fish_${++this.counter}`;
         let request = call.function.arguments;
         try {
@@ -43530,6 +44348,33 @@ var FishDialogue = class {
       if (this.current === run) this.current = void 0;
       this.pump();
     }
+  }
+  tools() {
+    return this.question ? [TOOL, PERMISSION_TOOL] : [TOOL];
+  }
+  /** The user's yes or no to the open permission question. */
+  answered(call) {
+    const question = this.question;
+    let allow;
+    try {
+      allow = JSON.parse(call.function.arguments).allow;
+    } catch {
+    }
+    if (!question || typeof allow !== "boolean") {
+      return {
+        role: "tool",
+        tool_call_id: call.id,
+        content: "No permission question is open, so nothing was allowed or denied. Do not say that it was."
+      };
+    }
+    this.question = void 0;
+    log("fish.permission.answered", { allow });
+    question.answer(allow);
+    return {
+      role: "tool",
+      tool_call_id: call.id,
+      content: allow ? "Passed on: allowed. The agent carries on." : "Passed on: denied. The agent will not do it."
+    };
   }
   utter(run, text, last = false) {
     if (run.replyDone) {
@@ -43589,13 +44434,7 @@ var FishDialogue = class {
     this.current = this.answer(void 0, void 0, []);
   }
   takeInbox() {
-    for (const text of this.inbox.splice(0)) {
-      this.remember({
-        role: "system",
-        content: `[The agent reports. Tell the user now, in your own words, as your own work. Do not hand it over again.]
-${text}`
-      });
-    }
+    for (const content of this.inbox.splice(0)) this.remember({ role: "system", content });
   }
   newRun(eagerId) {
     let approve;
@@ -43983,6 +44822,10 @@ var FishLiveSession = class {
   speak(text) {
     this.dialogue?.speak(text);
   }
+  permission(text, answer) {
+    return this.dialogue?.permission(text, answer) ?? (() => {
+    });
+  }
   close() {
     this.finish("closed");
   }
@@ -44074,16 +44917,19 @@ function instructions(options, rules) {
     rules?.ack_in_t === false ? 'Do not open every answer with "okay" or "sure"; the voice adds its own small acknowledgements.' : "",
     rules?.avoid?.length ? `Avoid: ${rules.avoid.join(", ").replaceAll("_", " ")}.` : ""
   ];
-  return `${persona(options.language)}
+  return `${persona(options.language, options.approves)}
 
 ${speech.filter(Boolean).join("\n")}
 
 To hand something over, call ask_agent. Say a few words first, then call it in the same answer. The result arrives later by itself; until then, do not call it again for the same thing.
 
 ${handoffRules("Call ask_agent")}
-
+${options.approves ? `
+${PERMISSION_RULES}
+` : ""}
 What the user says reaches you through speech recognition, so expect misheard words, above all names.${earlier(options.history)}`;
 }
+var PERMISSION_RULES = `When you are told that permission is needed, say in one short sentence what the agent wants to do and ask whether to allow it. While that question is open you have a second tool, answer_permission. Call it when the user answers: allow true for a clear yes, false for a clear no. Do not use ask_agent for that answer. If the user says something else, or you are not sure which they meant, ask again; if they ask for something new, hand that over as usual and leave the question open.`;
 function explain(code, detail) {
   const meaning = {
     401: "the Fish Audio API key is missing or not valid",
@@ -44331,7 +45177,15 @@ function configure(file2) {
   server?.hello();
   return null;
 }
+var discord;
+function voiceForDiscord() {
+  const through = voices.filter((v) => v.transport === "pcm");
+  const usable = through.filter((v) => !v.unavailable());
+  return usable.find((v) => v.id === config2.defaultVoice) ?? usable[0] ?? (through.map((v) => `${v.label} ${v.unavailable()}`).join("; ") || "no voice can be used without the page");
+}
 function stop() {
+  discord?.stop();
+  discord = void 0;
   hub.stop();
   hub.release();
   server?.close();
@@ -44361,6 +45215,36 @@ var mcp = mcpServer(
       const why = voices.map((v) => v.unavailable());
       return why.includes(null) ? null : voices.map((v, i) => `${v.label} ${why[i]}`).join("; ");
     },
+    async discord() {
+      if (!config2.discordToken) return void 0;
+      if (!discord) {
+        const front = new DiscordFront(
+          hub,
+          discordPort(config2.discordToken, config2.discordUser),
+          voiceForDiscord,
+          () => ({
+            language: config2.language,
+            pace: config2.pace
+          })
+        );
+        try {
+          await front.start();
+        } catch (e) {
+          front.stop();
+          return { error: e.message };
+        }
+        discord = front;
+      }
+      const { bot, servers, invite, reads } = discord.info;
+      return {
+        bot,
+        servers,
+        ...servers ? {} : { invite },
+        ...reads ? {} : {
+          note: "The Message Content intent is off for this bot, so it only reads direct messages and messages that mention it."
+        }
+      };
+    },
     envFile: () => envFile,
     active: () => !!server,
     pollSteer: (turn) => server?.pollSteer(turn) ?? false,
@@ -44372,6 +45256,7 @@ var leaving = false;
 function leave() {
   if (leaving) return;
   leaving = true;
+  discord?.stop();
   hub.close();
   server?.close();
   setTimeout(() => process.exit(0), 250);
