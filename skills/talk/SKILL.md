@@ -11,6 +11,7 @@ The user talks to a voice model on a web page, or through Discord from their pho
 ## Loop
 
 1. If the `talk_*` tools are deferred, load all five with ToolSearch first. Call `talk_start` once. Tell the user in one line that the page is open and to press **Start talking**, or give them the URL if it could not be opened. If the result has `discord`, add in the same line that the bot is online and they can talk by joining a voice channel, or pass on its `invite` link or `error`.
+   If the result has `front.offer`, the project has a file for the fast front. Read it, say in one line what it would start, and ask the user whether to use it; do not wait for the answer. After a yes, call `talk_start` again with `front_file`.
    If it answers `not configured`, an API key is missing: do what `next` says. In short, look for a `.env` in the project that has one of the key names (names only, never a value), ask the user whether to use it, and call `talk_start` again with `env_file`. Then carry on here.
 2. Call `talk_next`. It waits until the user asks for something. It may move to the background; that is expected. End your turn then, and carry on when its result arrives. Do not poll, and do not call it again while one is waiting.
 3. Do what was asked, or start it in a fork (below).

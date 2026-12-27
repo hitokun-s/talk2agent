@@ -34893,7 +34893,7 @@ function loadConfig(env = process.env, envFile2) {
     port: number4(get("T2A_PORT"), 8890),
     // Who set up Discord talks from there: a tab that opens on every start is in their way.
     openBrowser: open2 ? open2 !== "0" : !discordToken,
-    front: frontFile(get("T2A_FRONT"), env),
+    ...frontFiles(get("T2A_FRONT"), env),
     projectDir: projectDir(env),
     idleMinutes: number4(get("T2A_IDLE_MINUTES"), 10)
   };
@@ -34901,12 +34901,15 @@ function loadConfig(env = process.env, envFile2) {
 function projectDir(env) {
   return value(env.CLAUDE_PROJECT_DIR) ?? process.cwd();
 }
-function frontFile(set2, env) {
-  if (set2 === "0") return void 0;
+function frontFiles(set2, env) {
+  if (set2 === "0") return {};
   const root = projectDir(env);
-  if (set2) return resolve(root, set2);
+  if (set2) {
+    const named = resolve(root, set2);
+    return existsSync(named) ? { front: named } : {};
+  }
   const kept = resolve(root, ".claude/t2a-front.json");
-  return existsSync(kept) ? kept : void 0;
+  return existsSync(kept) ? { frontOffer: kept } : {};
 }
 function systemLanguage(env) {
   const locale = env.LC_ALL || env.LC_MESSAGES || env.LANG || "";
@@ -42960,6 +42963,7 @@ var StdioClientTransport = class {
 var MAX_ROUNDS = 3;
 var MAX_RESULT_CHARS = 8e3;
 var PASS = "pass";
+var RETRY_AFTER_MS = 6e4;
 var FrontDesk = class {
   constructor(llm, tools, notes) {
     this.llm = llm;
@@ -43062,11 +43066,14 @@ var McpTools = class {
   file;
   cwd;
   started;
+  failedAt = Number.NEGATIVE_INFINITY;
   clients = [];
   list() {
+    if (!this.started && Date.now() - this.failedAt < RETRY_AFTER_MS) return Promise.resolve([]);
     this.started ??= this.start().catch((e) => {
       log("front.tools_failed", { message: e.message });
-      this.started = void 0;
+      this.close();
+      this.failedAt = Date.now();
       return [];
     });
     return this.started;
@@ -43080,6 +43087,7 @@ var McpTools = class {
     const tools = [];
     for (const [server2, spec] of Object.entries(this.file.mcpServers)) {
       const client = new Client({ name: "talk2agent-front", version: "1" });
+      this.clients.push(client);
       await client.connect(
         new StdioClientTransport({
           command: spec.command,
@@ -43090,7 +43098,6 @@ var McpTools = class {
           stderr: "ignore"
         })
       );
-      this.clients.push(client);
       const listed = await client.listTools();
       for (const tool of listed.tools) {
         if (spec.tools && !spec.tools.includes(tool.name)) continue;
@@ -43444,9 +43451,15 @@ Tell the user in their language, and that they can allow or deny it with the but
   runFront(lines) {
     const abort = new AbortController();
     const outcome = this.frontDesk({ lines: lines.map((l) => ({ ...l })), language: this.language }, abort.signal);
-    outcome.catch(() => {
-    });
-    return { abort, started: Date.now(), outcome };
+    const run = { abort, started: Date.now(), outcome };
+    outcome.then(
+      (result2) => {
+        run.result = result2;
+      },
+      () => {
+      }
+    );
+    return run;
   }
   add(id, source, request) {
     this.lastActivity = Date.now();
@@ -43513,7 +43526,7 @@ Tell the user in their language, and that they can allow or deny it with the but
    * heard; the agent is told what the front said, and decides whether that was all.
    */
   askFront(task) {
-    if (!this.frontDesk) return;
+    if (!this.frontDesk || !this.session) return this.dropEarly();
     clearTimeout(this.earlyTimer);
     const asked = Date.now();
     const said = task.conversation.filter((l) => l.role === "user").map((l) => l.text).join(" ");
@@ -43529,7 +43542,7 @@ Tell the user in their language, and that they can allow or deny it with the but
     }
     this.fronts.set(task.id, run);
     const lead_ms = asked - run.started;
-    run.outcome.then((outcome) => {
+    const ended = (outcome) => {
       if (this.fronts.get(task.id) !== run || run.abort.signal.aborted) return;
       const ms = Date.now() - asked;
       if (!outcome.text) {
@@ -43543,7 +43556,9 @@ Tell the user in their language, and that they can allow or deny it with the but
         run.told = true;
       } else this.frontNews.push({ task_id: task.id, said: outcome.text });
       this.say(task.id, outcome.text);
-    }).catch((e) => {
+    };
+    if (run.result) return ended(run.result);
+    run.outcome.then(ended).catch((e) => {
       if (this.fronts.get(task.id) === run) this.fronts.delete(task.id);
       if (!run.abort.signal.aborted) log("front.failed", { id: task.id, message: e.message });
     });
@@ -43586,7 +43601,8 @@ Tell the user in their language, and that they can allow or deny it with the but
       const at = this.frontNews.findIndex((n) => n.task_id === task.id);
       if (at >= 0) this.frontNews.splice(at, 1);
     }
-    const held = run?.answer !== void 0 && !run.told && !silent ? run.answer : void 0;
+    const quiet = silent && (run?.answer !== void 0 || task?.front !== void 0);
+    const held = run?.answer !== void 0 && !run.told && !quiet ? run.answer : void 0;
     if (task) {
       this.open.delete(task.id);
       this.report(task, "done");
@@ -43600,13 +43616,13 @@ Tell the user in their language, and that they can allow or deny it with the but
           queued_ms: (timing.taken ?? now) - timing.asked,
           work_ms: now - (timing.taken ?? now),
           chars: text.length,
-          ...run?.answer !== void 0 ? { front: held !== void 0 ? "held" : silent ? "silent" : "corrected" } : {}
+          ...run?.answer !== void 0 ? { front: held !== void 0 ? "held" : quiet ? "silent" : "corrected" } : {}
         });
       }
     }
     this.updateAgent();
     if (held !== void 0) return { heard: !!this.session, held };
-    if (silent) return { heard: !!this.session };
+    if (quiet || !text.trim() && !details) return { heard: !!this.session };
     return { heard: this.say(id, text, details) };
   }
   close() {
@@ -45229,10 +45245,13 @@ function mcpServer(talk, version2) {
       inputSchema: {
         env_file: external_exports.string().optional().describe(
           "Absolute path of a .env file to take API keys from. Only after talk_start said keys are missing and the user agreed to this file."
+        ),
+        front_file: external_exports.string().optional().describe(
+          "Absolute path of the fast-front file that talk_start offered. Only after the user agreed to it: it starts the programs listed in it."
         )
       }
     },
-    async ({ env_file }) => {
+    async ({ env_file, front_file }) => {
       const blocked = talk.blocked(env_file ? resolve3(env_file) : void 0);
       if (blocked) {
         return result({
@@ -45244,13 +45263,15 @@ function mcpServer(talk, version2) {
       }
       const { url: url2, opened } = await talk.open();
       const discord2 = await talk.discord();
+      const front = talk.front(front_file ? resolve3(front_file) : void 0);
       return result({
         url: url2,
         opened,
         ...discord2 ? { discord: discord2 } : {},
+        ...front ? { front } : {},
         ...talk.envFile() ? { keys_from: talk.envFile() } : {},
         ...logPath() ? { log: logPath() } : {},
-        next: `${opened ? "Tell the user the page is open and to press Start." : discord2 && !discord2.error ? "The page was not opened, because Discord is set up; mention in a few words that this URL is there for talking from a browser instead." : "Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port)."}${discord2 ? ` ${discordNext(discord2)}` : ""} Then call talk_next.`
+        next: `${opened ? "Tell the user the page is open and to press Start." : discord2 && !discord2.error ? "The page was not opened, because Discord is set up; mention in a few words that this URL is there for talking from a browser instead." : "Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port)."}${discord2 ? ` ${discordNext(discord2)}` : ""}${front ? ` ${frontNext(front)}` : ""} Then call talk_next.`
       });
     }
   );
@@ -45329,9 +45350,10 @@ function mcpServer(talk, version2) {
         ...held !== void 0 ? {
           not_spoken: true,
           front_answer: held,
-          note: "While you worked, the fast front answered this task with front_answer, and the user has heard that. Your reply was not spoken and the task is closed. If the front was right, do nothing more about it. If it was wrong or left out something that matters, call talk_reply once more with this task_id and only the correction or the addition."
+          front_note: "While you worked, the fast front answered this task with front_answer, and the user has heard that. Your reply was not spoken and the task is closed. If the front was right, do nothing more about it. If it was wrong or left out something that matters, call talk_reply once more with this task_id and only the correction or the addition."
         } : {},
-        ...hub2.unanswered().length ? { still_open: hub2.unanswered() } : {},
+        // After a wait, the wait has said what is open; the task it returns is not "still" open.
+        ...!next && hub2.unanswered().length ? { still_open: hub2.unanswered() } : {},
         ...heard ? {} : { note: "The user has hung up. They will hear this when they start talking again." },
         ...more,
         ...next ? {} : !talk.active() ? { next: AFTER_WAIT.stopped } : hub2.awaited ? {} : { next: "Handle new_tasks, if any. Then call talk_next." }
@@ -45416,6 +45438,12 @@ function describe3(what) {
   const text = `${tool}${detail ? `: ${detail}` : ""}${why && why !== detail ? `
 (${why})` : ""}`;
   return text.length > 700 ? `${text.slice(0, 700)}\u2026` : text;
+}
+function frontNext(f) {
+  if (f.error) return `The fast front could not be set up (${f.error}); mention it in a few words.`;
+  if (f.offer)
+    return `This project has a file for the fast front, ${f.offer}: with it, simple lookups are answered in a few seconds by a small model, while you work on the same request. It starts the programs listed in that file, so read it, tell the user in one line what it starts, and ask whether to use it; they can answer later. After a yes, call talk_start again with front_file. Do not wait for the answer: go on.`;
+  return "The fast front is on: a small model answers simple lookups while you work on the same request, and you are told what it said.";
 }
 function discordNext(d) {
   if (d.error) return `Discord could not be reached (${d.error}); say so in one line.`;
@@ -47043,12 +47071,16 @@ function configure(file2) {
   return null;
 }
 var frontTools;
-function openFront() {
-  closeFront();
-  if (!config2.front || !config2.llmKey) return;
+var frontFile;
+function openFront(file2) {
+  if (file2) frontFile = file2;
+  const path = frontFile ?? config2.front;
+  if (!path) return config2.frontOffer && config2.llmKey ? { offer: config2.frontOffer } : void 0;
+  if (!config2.llmKey) return { error: "the fast front needs a key for the small model (OpenAI, or T2A_LLM_*)" };
+  if (frontTools) return { file: path };
   try {
-    const { file: file2, notes } = readFrontFile(config2.front);
-    const tools = new McpTools(file2, config2.projectDir);
+    const { file: listed, notes } = readFrontFile(path);
+    const tools = new McpTools(listed, config2.projectDir);
     const desk = new FrontDesk(
       chatCompletions(config2),
       () => tools.list(),
@@ -47057,8 +47089,10 @@ function openFront() {
     hub.frontDesk = (request, signal) => desk.answer(request, signal);
     frontTools = tools;
     void tools.list();
+    return { file: path };
   } catch (e) {
     log("front.config_failed", { message: e.message });
+    return { error: e.message };
   }
 }
 function closeFront() {
@@ -47096,7 +47130,6 @@ var mcp = mcpServer(
         await s.listen(config2.port);
         server = s;
       }
-      if (!frontTools) openFront();
       const opened = server.pageOpen || config2.openBrowser && openBrowser(server.url);
       return { url: server.url, opened };
     },
@@ -47135,6 +47168,10 @@ var mcp = mcpServer(
           note: "The Message Content intent is off for this bot, so it only reads direct messages and messages that mention it."
         }
       };
+    },
+    front: (file2) => {
+      if (file2 && frontTools) closeFront();
+      return openFront(file2);
     },
     envFile: () => envFile,
     active: () => !!server,

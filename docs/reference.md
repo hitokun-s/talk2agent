@@ -53,7 +53,7 @@ Every request costs the agent a turn, which takes several seconds even when the 
 
 The small model starts as soon as your words have settled for 0.3 seconds, before the voice has decided to hand them over, so every utterance costs one call of it. When a tool shows the complete answer, it says it, typically in two to four seconds. In every other case it passes, which costs nothing, because the agent is already at work. The agent is told what the front said, with the task or between its steps, and either closes the task without a word (`talk_reply` with `silent: true`) or says the correction. An answer of the agent that crosses with the front's is not spoken twice.
 
-To set it up, put a file at `.claude/t2a-front.json` in the project (or point `T2A_FRONT` at one). It has the shape of `.mcp.json`:
+To set it up, put a file at `.claude/t2a-front.json` in the project. It has the shape of `.mcp.json`. Because it starts programs, a file that merely lies in a project is not used by itself: when you start talking, Claude tells you what it would start and asks. To skip the question, name the file yourself with `T2A_FRONT` (a path relative to the project, such as `.claude/t2a-front.json`, then counts in every project that has one).
 
 ```json
 {
@@ -87,7 +87,7 @@ Environment variables, all optional.
 | `T2A_PORT` | `8890` | The next free port is used if it is taken |
 | `T2A_IDLE_MINUTES` | `10` | |
 | `T2A_OPEN_BROWSER` | `1`, or `0` with a Discord bot token | `0` only prints the URL; `1` opens the page |
-| `T2A_FRONT` | `.claude/t2a-front.json` in the project, if it is there | The tools of [the fast front](#the-fast-front-experimental); `0` for none |
+| `T2A_FRONT` | asked when the project has `.claude/t2a-front.json` | The file of [the fast front](#the-fast-front-experimental) to use without asking; `0` for never |
 | `T2A_LOG` | on | Diagnostic log; `0` for none, or a path |
 | `T2A_DISCORD_TOKEN` and others | | [Talking through Discord](discord.md) |
 

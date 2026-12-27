@@ -43,6 +43,7 @@ const MAX_ROUNDS = 3;
 /** A tool result longer than this is cut: the front is for short answers. */
 const MAX_RESULT_CHARS = 8000;
 const PASS = 'pass';
+const RETRY_AFTER_MS = 60_000;
 
 export class FrontDesk {
   constructor(
@@ -163,6 +164,7 @@ export function readFrontFile(path: string): { file: FrontFile; notes: string } 
  */
 export class McpTools {
   private started?: Promise<FrontTool[]>;
+  private failedAt = Number.NEGATIVE_INFINITY;
   private readonly clients: Client[] = [];
 
   constructor(
@@ -171,9 +173,12 @@ export class McpTools {
   ) {}
 
   list(): Promise<FrontTool[]> {
+    // A server that does not start is not tried again with every sentence.
+    if (!this.started && Date.now() - this.failedAt < RETRY_AFTER_MS) return Promise.resolve([]);
     this.started ??= this.start().catch((e) => {
       log('front.tools_failed', { message: (e as Error).message });
-      this.started = undefined;
+      this.close();
+      this.failedAt = Date.now();
       return [];
     });
     return this.started;
@@ -188,6 +193,7 @@ export class McpTools {
     const tools: FrontTool[] = [];
     for (const [server, spec] of Object.entries(this.file.mcpServers)) {
       const client = new Client({ name: 'talk2agent-front', version: '1' });
+      this.clients.push(client);
       await client.connect(
         new StdioClientTransport({
           command: spec.command,
@@ -198,7 +204,6 @@ export class McpTools {
           stderr: 'ignore',
         }),
       );
-      this.clients.push(client);
       const listed = await client.listTools();
       for (const tool of listed.tools) {
         if (spec.tools && !spec.tools.includes(tool.name)) continue;

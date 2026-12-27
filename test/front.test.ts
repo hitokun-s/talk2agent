@@ -1,7 +1,8 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadConfig } from '../src/config.js';
 import { FrontDesk, type FrontTool, McpTools, readFrontFile } from '../src/front.js';
 import { hookOutput } from '../src/hook.js';
 import { Hub } from '../src/hub.js';
@@ -112,6 +113,24 @@ describe('the fast front', () => {
       calls: 0,
     });
     expect(turns).toHaveLength(0);
+  });
+});
+
+describe('where the front’s file comes from', () => {
+  it('uses the file the user named, and only offers one that lies in the project', () => {
+    const dir = mkdtempSync(join(tmpdir(), 't2a-project-'));
+    mkdirSync(join(dir, '.claude'));
+    writeFileSync(join(dir, '.claude/t2a-front.json'), '{"mcpServers":{}}');
+    const kept = join(dir, '.claude/t2a-front.json');
+    const pick = (env: Record<string, string>) => {
+      const { front, frontOffer } = loadConfig({ CLAUDE_PROJECT_DIR: dir, ...env });
+      return { front, frontOffer };
+    };
+    expect(pick({})).toEqual({ front: undefined, frontOffer: kept });
+    expect(pick({ T2A_FRONT: '.claude/t2a-front.json' })).toEqual({ front: kept, frontOffer: undefined });
+    expect(pick({ T2A_FRONT: '0' })).toEqual({ front: undefined, frontOffer: undefined });
+    // Named, but not there: this project has none.
+    expect(loadConfig({ CLAUDE_PROJECT_DIR: dir, T2A_FRONT: 'elsewhere.json' }).front).toBeUndefined();
   });
 });
 
@@ -273,10 +292,11 @@ describe('the front beside the agent', () => {
       expect(said).toEqual([]);
       vi.advanceTimersByTime(700);
       state.events.task('a');
-      await next;
-      await Promise.resolve();
+      // The run was over already, so the agent gets the answer with the task.
+      expect(await next).toMatchObject({ id: 'a', front: 'Five.' });
       expect(front.asked).toHaveLength(1);
       expect(said).toEqual(['Five.']);
+      expect(hub.drainFront()).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
@@ -300,6 +320,24 @@ describe('the front beside the agent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('does not let the agent close a task in silence that the front never answered', async () => {
+    const { said, state, front } = await calling();
+    const next = hub.next(never());
+    state.events.task('a');
+    await next;
+    await front.answer(undefined);
+    expect(hub.answer('a', 'Five.', undefined, true)).toEqual({ heard: true });
+    expect(said).toEqual(['Five.']);
+  });
+
+  it('leaves a request to the agent alone when there is no call to answer in', async () => {
+    const front = slowFront();
+    hub.frontDesk = front.desk;
+    hub.type('How many works?');
+    expect(front.asked).toHaveLength(0);
+    expect(await hub.next(never())).toMatchObject({ request: 'How many works?' });
   });
 
   it('stops the front when the agent answers first, and says nothing when the front passes', async () => {

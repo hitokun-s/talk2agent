@@ -24,8 +24,10 @@ export interface Config {
   pace: Pace;
   port: number;
   openBrowser: boolean;
-  /** The file that lists what the fast front may look things up with. Without it there is no front. */
+  /** `T2A_FRONT`: the file that lists what the fast front may look things up with, set by the user. */
   front?: string;
+  /** The file a project keeps for the fast front. It starts programs, so it is only used after the user agreed. */
+  frontOffer?: string;
   /** Where the front's servers are started: the project the agent works in. */
   projectDir: string;
   /** Hang up after this much silence, so that a forgotten tab stops costing money. */
@@ -81,7 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile?: strin
     port: number(get('T2A_PORT'), 8890),
     // Who set up Discord talks from there: a tab that opens on every start is in their way.
     openBrowser: open ? open !== '0' : !discordToken,
-    front: frontFile(get('T2A_FRONT'), env),
+    ...frontFiles(get('T2A_FRONT'), env),
     projectDir: projectDir(env),
     idleMinutes: number(get('T2A_IDLE_MINUTES'), 10),
   };
@@ -91,13 +93,19 @@ function projectDir(env: NodeJS.ProcessEnv): string {
   return value(env.CLAUDE_PROJECT_DIR) ?? process.cwd();
 }
 
-/** `T2A_FRONT`, or the file a project keeps for it. `0` turns the front off. */
-function frontFile(set: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
-  if (set === '0') return undefined;
+/**
+ * `T2A_FRONT` is the user's own word, so that file is used if it is there. A file that merely lies
+ * in the project is not: a repository must not start programs by being talked to. `0` turns it off.
+ */
+function frontFiles(set: string | undefined, env: NodeJS.ProcessEnv): Pick<Config, 'front' | 'frontOffer'> {
+  if (set === '0') return {};
   const root = projectDir(env);
-  if (set) return resolve(root, set);
+  if (set) {
+    const named = resolve(root, set);
+    return existsSync(named) ? { front: named } : {};
+  }
   const kept = resolve(root, '.claude/t2a-front.json');
-  return existsSync(kept) ? kept : undefined;
+  return existsSync(kept) ? { frontOffer: kept } : {};
 }
 
 /** The language of the machine, as far as its locale tells. */

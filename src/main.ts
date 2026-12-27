@@ -7,7 +7,7 @@ import { discordPort } from './discord-client.js';
 import { FrontDesk, McpTools, readFrontFile } from './front.js';
 import { Hub } from './hub.js';
 import { log } from './log.js';
-import { mcpServer } from './mcp.js';
+import { type FrontStatus, mcpServer } from './mcp.js';
 import { TalkServer } from './server.js';
 import { fishLive } from './voices/fish-live.js';
 import { gptLive, gptLiveDirect } from './voices/gpt-live.js';
@@ -48,17 +48,23 @@ function configure(file?: string): string | null {
 }
 
 let frontTools: McpTools | undefined;
+/** A front file the user agreed to in this session. */
+let frontFile: string | undefined;
 
 /**
- * Sets up the fast front from the project's file, if there is one and a key for the small model.
- * Its servers start here, when somebody wants to talk, and not with every Claude Code session.
+ * Sets up the fast front, if a file for it is named and there is a key for the small model. Its
+ * servers start here, when somebody wants to talk, and not with every Claude Code session.
+ * `file` is one the user has just agreed to.
  */
-function openFront() {
-  closeFront();
-  if (!config.front || !config.llmKey) return;
+function openFront(file?: string): FrontStatus | undefined {
+  if (file) frontFile = file;
+  const path = frontFile ?? config.front;
+  if (!path) return config.frontOffer && config.llmKey ? { offer: config.frontOffer } : undefined;
+  if (!config.llmKey) return { error: 'the fast front needs a key for the small model (OpenAI, or T2A_LLM_*)' };
+  if (frontTools) return { file: path };
   try {
-    const { file, notes } = readFrontFile(config.front);
-    const tools = new McpTools(file, config.projectDir);
+    const { file: listed, notes } = readFrontFile(path);
+    const tools = new McpTools(listed, config.projectDir);
     const desk = new FrontDesk(
       chatCompletions(config),
       () => tools.list(),
@@ -67,8 +73,10 @@ function openFront() {
     hub.frontDesk = (request, signal) => desk.answer(request, signal);
     frontTools = tools;
     void tools.list();
+    return { file: path };
   } catch (e) {
     log('front.config_failed', { message: (e as Error).message });
+    return { error: (e as Error).message };
   }
 }
 
@@ -116,7 +124,6 @@ const mcp = mcpServer(
         await s.listen(config.port);
         server = s;
       }
-      if (!frontTools) openFront();
       const opened = server.pageOpen || (config.openBrowser && openBrowser(server.url));
       return { url: server.url, opened };
     },
@@ -157,6 +164,10 @@ const mcp = mcpServer(
               note: 'The Message Content intent is off for this bot, so it only reads direct messages and messages that mention it.',
             }),
       };
+    },
+    front: (file) => {
+      if (file && frontTools) closeFront();
+      return openFront(file);
     },
     envFile: () => envFile,
     active: () => !!server,

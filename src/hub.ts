@@ -71,6 +71,8 @@ interface FrontRun {
   abort: AbortController;
   started: number;
   outcome: ReturnType<FrontDesk>;
+  /** Set once the run has ended well: a run that started early may be over before its task exists. */
+  result?: Awaited<ReturnType<FrontDesk>>;
   answer?: string;
   told?: boolean;
 }
@@ -451,9 +453,15 @@ export class Hub {
   private runFront(lines: Line[]): FrontRun {
     const abort = new AbortController();
     const outcome = this.frontDesk!({ lines: lines.map((l) => ({ ...l })), language: this.language }, abort.signal);
+    const run: FrontRun = { abort, started: Date.now(), outcome };
     // Nobody may be waiting for it yet.
-    outcome.catch(() => {});
-    return { abort, started: Date.now(), outcome };
+    outcome.then(
+      (result) => {
+        run.result = result;
+      },
+      () => {},
+    );
+    return run;
   }
 
   private add(id: string, source: Task['source'], request?: string) {
@@ -532,7 +540,8 @@ export class Hub {
    * heard; the agent is told what the front said, and decides whether that was all.
    */
   private askFront(task: Task) {
-    if (!this.frontDesk) return;
+    // Without a call there is nobody to say it to: a request written to the bot is the agent's alone.
+    if (!this.frontDesk || !this.session) return this.dropEarly();
     clearTimeout(this.earlyTimer);
     const asked = Date.now();
     // `add` has moved the mark already, so the words of this task are no longer "unsaid": compare with the task's own.
@@ -553,28 +562,29 @@ export class Hub {
     this.fronts.set(task.id, run);
     // How long before the task the front was already at work.
     const lead_ms = asked - run.started;
-    run.outcome
-      .then((outcome) => {
-        // The agent was faster, or the task is gone.
-        if (this.fronts.get(task.id) !== run || run.abort.signal.aborted) return;
-        const ms = Date.now() - asked;
-        if (!outcome.text) {
-          this.fronts.delete(task.id);
-          return log('front.passed', { id: task.id, ms, lead_ms, why: outcome.why, calls: outcome.calls });
-        }
-        log('front.answered', { id: task.id, ms, lead_ms, calls: outcome.calls, chars: outcome.text.length });
-        run.answer = outcome.text;
-        // Still waiting for the agent: it sees the answer with the task. Else it is told at its next step.
-        if (this.queue.includes(task)) {
-          task.front = outcome.text;
-          run.told = true;
-        } else this.frontNews.push({ task_id: task.id, said: outcome.text });
-        this.say(task.id, outcome.text);
-      })
-      .catch((e) => {
-        if (this.fronts.get(task.id) === run) this.fronts.delete(task.id);
-        if (!run.abort.signal.aborted) log('front.failed', { id: task.id, message: (e as Error).message });
-      });
+    const ended = (outcome: Awaited<ReturnType<FrontDesk>>) => {
+      // The agent was faster, or the task is gone.
+      if (this.fronts.get(task.id) !== run || run.abort.signal.aborted) return;
+      const ms = Date.now() - asked;
+      if (!outcome.text) {
+        this.fronts.delete(task.id);
+        return log('front.passed', { id: task.id, ms, lead_ms, why: outcome.why, calls: outcome.calls });
+      }
+      log('front.answered', { id: task.id, ms, lead_ms, calls: outcome.calls, chars: outcome.text.length });
+      run.answer = outcome.text;
+      // Still waiting for the agent: it sees the answer with the task. Else it is told at its next step.
+      if (this.queue.includes(task)) {
+        task.front = outcome.text;
+        run.told = true;
+      } else this.frontNews.push({ task_id: task.id, said: outcome.text });
+      this.say(task.id, outcome.text);
+    };
+    // An early run that is over already: now, so that the agent gets the answer with the task.
+    if (run.result) return ended(run.result);
+    run.outcome.then(ended).catch((e) => {
+      if (this.fronts.get(task.id) === run) this.fronts.delete(task.id);
+      if (!run.abort.signal.aborted) log('front.failed', { id: task.id, message: (e as Error).message });
+    });
   }
 
   /** What the front said about tasks the agent is working on. Taking them tells the agent. */
@@ -618,7 +628,9 @@ export class Hub {
       const at = this.frontNews.findIndex((n) => n.task_id === task.id);
       if (at >= 0) this.frontNews.splice(at, 1);
     }
-    const held = run?.answer !== undefined && !run.told && !silent ? run.answer : undefined;
+    // Silence is only for an answer the front gave: without one, nothing would have been said at all.
+    const quiet = silent && (run?.answer !== undefined || task?.front !== undefined);
+    const held = run?.answer !== undefined && !run.told && !quiet ? run.answer : undefined;
     if (task) {
       this.open.delete(task.id);
       this.report(task, 'done');
@@ -633,15 +645,13 @@ export class Hub {
           queued_ms: (timing.taken ?? now) - timing.asked,
           work_ms: now - (timing.taken ?? now),
           chars: text.length,
-          ...(run?.answer !== undefined
-            ? { front: held !== undefined ? 'held' : silent ? 'silent' : 'corrected' }
-            : {}),
+          ...(run?.answer !== undefined ? { front: held !== undefined ? 'held' : quiet ? 'silent' : 'corrected' } : {}),
         });
       }
     }
     this.updateAgent();
     if (held !== undefined) return { heard: !!this.session, held };
-    if (silent) return { heard: !!this.session };
+    if (quiet || (!text.trim() && !details)) return { heard: !!this.session };
     return { heard: this.say(id, text, details) };
   }
 

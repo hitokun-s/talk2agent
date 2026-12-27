@@ -23,9 +23,22 @@ export interface Talk {
    * could not log in. The page works either way.
    */
   discord(): Promise<DiscordStatus | undefined>;
+  /**
+   * Starts the fast front if the user named a file for it, now (`file`) or in `T2A_FRONT`.
+   * Undefined when there is none; `offer` when the project has a file that the user has not agreed to.
+   */
+  front(file?: string): FrontStatus | undefined;
   active(): boolean;
   pollSteer(turn: string): boolean;
   stop(): void;
+}
+
+export interface FrontStatus {
+  /** The file in use. */
+  file?: string;
+  /** A file of the project that could be used, after the user agreed. */
+  offer?: string;
+  error?: string;
 }
 
 export interface DiscordStatus {
@@ -99,9 +112,15 @@ export function mcpServer(talk: Talk, version: string): McpServer {
           .describe(
             'Absolute path of a .env file to take API keys from. Only after talk_start said keys are missing and the user agreed to this file.',
           ),
+        front_file: z
+          .string()
+          .optional()
+          .describe(
+            'Absolute path of the fast-front file that talk_start offered. Only after the user agreed to it: it starts the programs listed in it.',
+          ),
       },
     },
-    async ({ env_file }) => {
+    async ({ env_file, front_file }) => {
       const blocked = talk.blocked(env_file ? resolve(env_file) : undefined);
       if (blocked) {
         return result({
@@ -113,10 +132,12 @@ export function mcpServer(talk: Talk, version: string): McpServer {
       }
       const { url, opened } = await talk.open();
       const discord = await talk.discord();
+      const front = talk.front(front_file ? resolve(front_file) : undefined);
       return result({
         url,
         opened,
         ...(discord ? { discord } : {}),
+        ...(front ? { front } : {}),
         ...(talk.envFile() ? { keys_from: talk.envFile() } : {}),
         ...(logPath() ? { log: logPath() } : {}),
         next: `${
@@ -125,7 +146,7 @@ export function mcpServer(talk: Talk, version: string): McpServer {
             : discord && !discord.error
               ? 'The page was not opened, because Discord is set up; mention in a few words that this URL is there for talking from a browser instead.'
               : 'Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port).'
-        }${discord ? ` ${discordNext(discord)}` : ''} Then call talk_next.`,
+        }${discord ? ` ${discordNext(discord)}` : ''}${front ? ` ${frontNext(front)}` : ''} Then call talk_next.`,
       });
     },
   );
@@ -239,10 +260,12 @@ export function mcpServer(talk: Talk, version: string): McpServer {
           ? {
               not_spoken: true,
               front_answer: held,
-              note: 'While you worked, the fast front answered this task with front_answer, and the user has heard that. Your reply was not spoken and the task is closed. If the front was right, do nothing more about it. If it was wrong or left out something that matters, call talk_reply once more with this task_id and only the correction or the addition.',
+              front_note:
+                'While you worked, the fast front answered this task with front_answer, and the user has heard that. Your reply was not spoken and the task is closed. If the front was right, do nothing more about it. If it was wrong or left out something that matters, call talk_reply once more with this task_id and only the correction or the addition.',
             }
           : {}),
-        ...(hub.unanswered().length ? { still_open: hub.unanswered() } : {}),
+        // After a wait, the wait has said what is open; the task it returns is not "still" open.
+        ...(!next && hub.unanswered().length ? { still_open: hub.unanswered() } : {}),
         ...(heard ? {} : { note: 'The user has hung up. They will hear this when they start talking again.' }),
         ...more,
         ...(next
@@ -353,6 +376,13 @@ export function describe(what: Record<string, unknown>): string {
   const why = given(what.description);
   const text = `${tool}${detail ? `: ${detail}` : ''}${why && why !== detail ? `\n(${why})` : ''}`;
   return text.length > 700 ? `${text.slice(0, 700)}…` : text;
+}
+
+function frontNext(f: FrontStatus): string {
+  if (f.error) return `The fast front could not be set up (${f.error}); mention it in a few words.`;
+  if (f.offer)
+    return `This project has a file for the fast front, ${f.offer}: with it, simple lookups are answered in a few seconds by a small model, while you work on the same request. It starts the programs listed in that file, so read it, tell the user in one line what it starts, and ask whether to use it; they can answer later. After a yes, call talk_start again with front_file. Do not wait for the answer: go on.`;
+  return 'The fast front is on: a small model answers simple lookups while you work on the same request, and you are told what it said.';
 }
 
 function discordNext(d: DiscordStatus): string {
