@@ -198,14 +198,16 @@ export function mcpServer(talk: Talk, version: string): McpServer {
     {
       title: 'Report progress',
       description:
-        'Tells the voice how a task is going. Use it during work that takes more than a few seconds. If the result has new_tasks, the user has asked for something meanwhile, such as a correction or "stop"; act on that first.',
+        'Tells the user how a task is going. Use it as soon as you know something: how many things a search found, a step that is done, what you are doing now. Do not work in silence for more than about five seconds. If the result has new_tasks, the user has asked for something meanwhile, such as a correction or "stop"; act on that first.',
       inputSchema: {
         task_id: z.string(),
         text: z.string().describe('One short, factual sentence.'),
         aloud: z
           .boolean()
           .optional()
-          .describe('Say it to the user now. By default the voice only knows it, in case the user asks.'),
+          .describe(
+            'Say it to the user now: use this for whatever you have found or finished. Without it the voice only knows it, in case the user asks.',
+          ),
       },
     },
     async ({ task_id, text, aloud }) => {
