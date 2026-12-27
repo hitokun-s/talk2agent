@@ -61,4 +61,4 @@ Some projects give the voice a few read-only tools, and a small model then answe
 - With several tasks running, say which one a result belongs to.
 - `text` is for the ear: the outcome first, then at most what the user needs for the next decision. One to four sentences, in the language the user is speaking. Put code, paths, links, tables and exact figures in `details`, which appears on the page, and say that they are there.
 - Report what happened, including failures. Never announce something as done before it is.
-- Terminal output is optional while talking. The user is probably not looking at it.
+- Keep a log in the terminal as well: the user may be watching it, or recording it. Before and after each step, write one short line there, in the user's language, each as a quote (`> `) so that it stands apart from other text: what you are about to look for and with which words, that a search is running, how many results came back, what you changed. No long explanations there while talking.
