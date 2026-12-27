@@ -20,12 +20,25 @@ const START_TIMEOUT_MS = 15_000;
 /** Microphone audio goes out this often. OpenAI wants a steady stream, silence included. */
 const MIC_TICK_MS = 40;
 const BYTES_PER_MS = (SAMPLE_RATE * 2) / 1000;
-/** This much loud input while the voice is talking is the user talking over it. */
-const BARGE_MS = 160;
+/**
+ * This much loud input while the voice is talking is the user talking over it. A cough, a door or
+ * a passing car is shorter.
+ */
+const BARGE_MS = 400;
 /** A pause this long between loud chunks starts the count again, and ends the talking over. */
 const BARGE_GAP_MS = 300;
-/** Mean amplitude of 16-bit samples above which a chunk counts as speech. */
+/** Mean amplitude of 16-bit samples above which a chunk counts as speech, in a quiet room. */
 const LOUD = 500;
+/** In a noisy place, speech is this many times louder than the noise that is always there. */
+const OVER_NOISE = 3;
+/** How fast the measure of that noise follows a chunk: slowly up, so that speech does not raise it, and faster down. */
+const NOISE_UP = 0.005;
+const NOISE_DOWN = 0.2;
+/**
+ * After a cut, what OpenAI still sends of the old sentence is dropped for this long at most: noise
+ * that does not stop must not silence the voice.
+ */
+const CUT_MAX_MS = 1500;
 
 export interface GptLiveDeps {
   fetch: typeof fetch;
@@ -125,9 +138,13 @@ async function connectDirect(
     voice: session.audio?.output.voice,
     greeting: !options.history.length,
   });
-  const live = new GptLiveSession(config.openaiKey!, deps, events, {
-    start: { ...session, audio: { ...session.audio, format: { type: 'audio/pcm', rate: SAMPLE_RATE } } },
-  });
+  const live = new GptLiveSession(
+    config.openaiKey!,
+    deps,
+    events,
+    { start: { ...session, audio: { ...session.audio, format: { type: 'audio/pcm', rate: SAMPLE_RATE } } } },
+    config.bargeIn,
+  );
   await live.up;
   return live;
 }
@@ -165,12 +182,18 @@ class GptLiveSession implements VoiceSession {
   private playingUntil = 0;
   /** The user talked over the voice and has not paused since: what still comes belongs to what was cut. */
   private cut = false;
+  private cutAt = 0;
+  private droppedMs = 0;
+  /** How loud the place is when nobody talks. */
+  private noise = 0;
 
   constructor(
     private readonly key: string,
     private readonly deps: GptLiveDeps,
     private readonly events: VoiceEvents,
     link: Link,
+    /** Whether talking over the voice drops what is queued here. Off, the voice finishes what it has. */
+    private readonly bargeIn = true,
   ) {
     if ('start' in link) {
       this.up = new Promise((resolve, reject) => {
@@ -199,13 +222,23 @@ class GptLiveSession implements VoiceSession {
     this.mic.push(Buffer.from(pcm));
     const now = Date.now();
     if (now - this.loudAt > BARGE_GAP_MS) this.loudMs = 0;
-    if (!loud(pcm)) return;
+    const level = amplitude(pcm);
+    this.noise += (level - this.noise) * (level < this.noise ? NOISE_DOWN : NOISE_UP);
+    if (level < Math.max(LOUD, this.noise * OVER_NOISE)) return;
     this.loudAt = now;
     this.loudMs += pcm.length / BYTES_PER_MS;
     // OpenAI stops talking by itself, but says nothing about it: what is queued here would play on.
-    if (this.loudMs >= BARGE_MS && now < this.playingUntil) {
+    if (this.bargeIn && this.loudMs >= BARGE_MS && now < this.playingUntil) {
+      // Why the voice broke off, for when it did so wrongly. Levels only, never sound.
+      log('gpt-live.cut', {
+        level: Math.round(level),
+        noise: Math.round(this.noise),
+        unplayed_ms: Math.round(this.playingUntil - now),
+      });
       this.playingUntil = 0;
       this.cut = true;
+      this.cutAt = now;
+      this.droppedMs = 0;
       this.events.flush();
     }
   }
@@ -287,8 +320,14 @@ class GptLiveSession implements VoiceSession {
   private heard(delta: string) {
     const pcm = Buffer.from(delta, 'base64');
     const now = Date.now();
-    if (this.cut && now - this.loudAt <= BARGE_GAP_MS) return;
-    this.cut = false;
+    if (this.cut) {
+      if (now - this.loudAt <= BARGE_GAP_MS && now - this.cutAt < CUT_MAX_MS) {
+        this.droppedMs += pcm.length / BYTES_PER_MS;
+        return;
+      }
+      this.cut = false;
+      log('gpt-live.cut_over', { after_ms: now - this.cutAt, dropped_ms: Math.round(this.droppedMs) });
+    }
     this.playingUntil = Math.max(now, this.playingUntil) + pcm.length / BYTES_PER_MS;
     this.events.audio(pcm);
   }
@@ -402,13 +441,13 @@ class GptLiveSession implements VoiceSession {
   }
 }
 
-/** Whether a chunk of 16-bit samples is speech and not the hiss between words. */
-function loud(pcm: Uint8Array): boolean {
+/** How loud a chunk of 16-bit samples is: their mean amplitude. */
+function amplitude(pcm: Uint8Array): number {
   const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.length - (pcm.length % 2));
-  if (!data.length) return false;
+  if (!data.length) return 0;
   let sum = 0;
   for (let i = 0; i < data.length; i += 2) sum += Math.abs(data.readInt16LE(i));
-  return sum / (data.length / 2) >= LOUD;
+  return sum / (data.length / 2);
 }
 
 /**

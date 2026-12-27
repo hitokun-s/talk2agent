@@ -87,6 +87,7 @@ Environment variables, all optional.
 | `T2A_PORT` | `8890` | The next free port is used if it is taken |
 | `T2A_IDLE_MINUTES` | `10` | |
 | `T2A_OPEN_BROWSER` | `1`, or `0` with a Discord bot token | `0` only prints the URL; `1` opens the page |
+| `T2A_BARGE_IN` | `1` | Through Discord with GPT-Live: `0` lets the voice finish what it has when you talk over it. For noisy places, or a phone on speaker, where it breaks off by itself |
 | `T2A_FRONT` | asked when the project has `.claude/t2a-front.json` | The file of [the fast front](#the-fast-front-experimental) to use without asking; `0` for never |
 | `T2A_LOG` | on | Diagnostic log; `0` for none, or a path |
 | `T2A_DISCORD_TOKEN` and others | | [Talking through Discord](discord.md) |
