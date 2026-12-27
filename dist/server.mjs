@@ -35082,6 +35082,10 @@ var Hub = class {
       "Tell the user in their language that Claude Code needs permission. They must review the prompt in Claude Code. A spoken answer cannot grant permission."
     );
   }
+  /** Whether the current call came from somewhere other than the page, which then must not end it. */
+  get elsewhere() {
+    return !!this.session && !!this.front;
+  }
   /** Whether the user can answer a permission prompt from where they are, without the terminal. */
   get approves() {
     return this.approver || !!this.session && !!this.front?.approves;
@@ -43914,6 +43918,10 @@ var TalkServer = class {
     this.client = void 0;
     this.http.close();
   }
+  /** Ends the page's own call. One that came through Discord is not the page's to end. */
+  hangUp(reason2) {
+    if (!this.hub.elsewhere) this.hub.stop(reason2);
+  }
   authorized(req) {
     const given2 = Buffer.from(new URL(req.url ?? "/", "http://localhost").searchParams.get("t") ?? "");
     const token = Buffer.from(this.token);
@@ -43928,7 +43936,7 @@ var TalkServer = class {
     this.offer = void 0;
     log("page.open", { replaced: !!old });
     if (old) {
-      this.hub.stop("replaced");
+      this.hangUp("replaced");
       old.close(4001, "opened elsewhere");
     }
     ws.on("message", (data, isBinary) => {
@@ -43943,7 +43951,7 @@ var TalkServer = class {
       log("page.closed");
       this.offer = void 0;
       this.client = void 0;
-      this.hub.stop();
+      this.hangUp();
     });
     this.hello();
   }
@@ -43982,7 +43990,7 @@ var TalkServer = class {
     if (m.type === "stop") {
       log("page.stop");
       this.offer = void 0;
-      return this.hub.stop();
+      return this.hangUp();
     }
     if (m.type === "typed") {
       const text = String(m.text ?? "").trim();

@@ -125,6 +125,11 @@ export class Hub {
     );
   }
 
+  /** Whether the current call came from somewhere other than the page, which then must not end it. */
+  get elsewhere() {
+    return !!this.session && !!this.front;
+  }
+
   /** Whether the user can answer a permission prompt from where they are, without the terminal. */
   get approves() {
     return this.approver || (!!this.session && !!this.front?.approves);

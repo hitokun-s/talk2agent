@@ -122,6 +122,11 @@ export class TalkServer {
     this.http.close();
   }
 
+  /** Ends the page's own call. One that came through Discord is not the page's to end. */
+  private hangUp(reason?: string) {
+    if (!this.hub.elsewhere) this.hub.stop(reason);
+  }
+
   private authorized(req: IncomingMessage): boolean {
     const given = Buffer.from(new URL(req.url ?? '/', 'http://localhost').searchParams.get('t') ?? '');
     const token = Buffer.from(this.token);
@@ -139,7 +144,7 @@ export class TalkServer {
     this.offer = undefined;
     log('page.open', { replaced: !!old });
     if (old) {
-      this.hub.stop('replaced');
+      this.hangUp('replaced');
       old.close(4001, 'opened elsewhere');
     }
     ws.on('message', (data, isBinary) => {
@@ -154,7 +159,7 @@ export class TalkServer {
       this.offer = undefined;
       this.client = undefined;
       // Closing the tab hangs up. Otherwise the provider would keep charging.
-      this.hub.stop();
+      this.hangUp();
     });
     this.hello();
   }
@@ -196,7 +201,7 @@ export class TalkServer {
     if (m.type === 'stop') {
       log('page.stop');
       this.offer = undefined;
-      return this.hub.stop();
+      return this.hangUp();
     }
     if (m.type === 'typed') {
       const text = String(m.text ?? '').trim();

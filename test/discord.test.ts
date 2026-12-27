@@ -284,6 +284,20 @@ describe('talking through Discord', () => {
   });
 });
 
+describe('the page next to a call through Discord', () => {
+  // The page hangs up when its tab closes, unless the call is `elsewhere`.
+  it('knows a call that is not its own to end', async () => {
+    const hub = new Hub(600_000);
+    const { voice } = fakeVoice();
+    expect(hub.elsewhere).toBe(false);
+    await hub.start(voice, { language: 'ja' }, { audio: () => {}, approves: true });
+    expect(hub.elsewhere).toBe(true);
+    await hub.start(voice, { language: 'ja' }); // the page calls: that one is its own
+    expect(hub.elsewhere).toBe(false);
+    hub.close();
+  });
+});
+
 describe('without Discord', () => {
   it('only tells the user to look at the terminal, and decides nothing', async () => {
     const hub = new Hub(600_000);
