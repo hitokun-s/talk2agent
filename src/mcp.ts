@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { KEY_NAMES } from './config.js';
-import { hookOutput } from './hook.js';
+import { FRONT_ANSWERED, hookOutput } from './hook.js';
 import type { Hub, Task } from './hub.js';
 import { log, logPath } from './log.js';
 
@@ -23,9 +23,22 @@ export interface Talk {
    * could not log in. The page works either way.
    */
   discord(): Promise<DiscordStatus | undefined>;
+  /**
+   * Starts the fast front if the user named a file for it, now (`file`) or in `T2A_FRONT`.
+   * Undefined when there is none; `offer` when the project has a file that the user has not agreed to.
+   */
+  front(file?: string): FrontStatus | undefined;
   active(): boolean;
   pollSteer(turn: string): boolean;
   stop(): void;
+}
+
+export interface FrontStatus {
+  /** The file in use. */
+  file?: string;
+  /** A file of the project that could be used, after the user agreed. */
+  offer?: string;
+  error?: string;
 }
 
 export interface DiscordStatus {
@@ -54,6 +67,16 @@ const NOT_CONFIGURED = [
   'Never ask for a key in the chat.',
 ].join(' ');
 
+/** What a tool call brings along that waiting needs. */
+interface Waiting {
+  signal: AbortSignal;
+  _meta?: { progressToken?: string | number };
+  sendNotification(notification: {
+    method: 'notifications/progress';
+    params: { progressToken: string | number; progress: number; message: string };
+  }): Promise<void>;
+}
+
 /** Keeps clients that drop silent calls from dropping this one. */
 const KEEPALIVE_MS = 60_000;
 
@@ -67,7 +90,14 @@ export function mcpServer(talk: Talk, version: string): McpServer {
    */
   let hooked = false;
   const shown = (task: Task) => show(task, hub.approves);
-  const news = () => (hooked ? {} : { new_tasks: hub.drain().map(shown) });
+  const news = () => {
+    if (hooked) return {};
+    const front = hub.drainFront();
+    return {
+      new_tasks: hub.drain().map(shown),
+      ...(front.length ? { front_answers: front, front_next: FRONT_ANSWERED } : {}),
+    };
+  };
 
   server.registerTool(
     'talk_start',
@@ -82,9 +112,15 @@ export function mcpServer(talk: Talk, version: string): McpServer {
           .describe(
             'Absolute path of a .env file to take API keys from. Only after talk_start said keys are missing and the user agreed to this file.',
           ),
+        front_file: z
+          .string()
+          .optional()
+          .describe(
+            'Absolute path of the fast-front file that talk_start offered. Only after the user agreed to it: it starts the programs listed in it.',
+          ),
       },
     },
-    async ({ env_file }) => {
+    async ({ env_file, front_file }) => {
       const blocked = talk.blocked(env_file ? resolve(env_file) : undefined);
       if (blocked) {
         return result({
@@ -96,10 +132,12 @@ export function mcpServer(talk: Talk, version: string): McpServer {
       }
       const { url, opened } = await talk.open();
       const discord = await talk.discord();
+      const front = talk.front(front_file ? resolve(front_file) : undefined);
       return result({
         url,
         opened,
         ...(discord ? { discord } : {}),
+        ...(front ? { front } : {}),
         ...(talk.envFile() ? { keys_from: talk.envFile() } : {}),
         ...(logPath() ? { log: logPath() } : {}),
         next: `${
@@ -108,7 +146,7 @@ export function mcpServer(talk: Talk, version: string): McpServer {
             : discord && !discord.error
               ? 'The page was not opened, because Discord is set up; mention in a few words that this URL is there for talking from a browser instead.'
               : 'Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port).'
-        }${discord ? ` ${discordNext(discord)}` : ''} Then call talk_next.`,
+        }${discord ? ` ${discordNext(discord)}` : ''}${front ? ` ${frontNext(front)}` : ''} Then call talk_next.`,
       });
     },
   );
@@ -128,29 +166,32 @@ export function mcpServer(talk: Talk, version: string): McpServer {
           .describe('Give up after this many seconds. Leave it out unless your client limits how long a tool may run.'),
       },
     },
-    async ({ timeout_s }, extra) => {
-      if (!talk.active()) return result({ status: 'stopped', next: AFTER_WAIT.stopped });
-      const signal = AbortSignal.any([extra.signal, AbortSignal.timeout((timeout_s ?? 28_000) * 1000)]);
-      const token = extra._meta?.progressToken;
-      let ticks = 0;
-      const keepalive =
-        token !== undefined &&
-        setInterval(() => {
-          extra
-            .sendNotification({
-              method: 'notifications/progress',
-              params: { progressToken: token, progress: ++ticks, message: 'Listening' },
-            })
-            .catch(() => {});
-        }, KEEPALIVE_MS);
-      const unanswered = hub.unanswered();
-      const outcome = await hub.next(signal);
-      if (keepalive) clearInterval(keepalive);
-      const open = unanswered.length ? { still_open: unanswered } : {};
-      if (typeof outcome === 'object') return result({ status: 'task', task: shown(outcome), ...open });
-      return result({ status: outcome, next: AFTER_WAIT[outcome], ...open });
-    },
+    async ({ timeout_s }, extra) => result(await wait(timeout_s, extra)),
   );
+
+  /** Waits for the next request, as `talk_next` does. Also the second half of a reply with `then_wait`. */
+  async function wait(timeout_s: number | undefined, extra: Waiting): Promise<object> {
+    if (!talk.active()) return { status: 'stopped', next: AFTER_WAIT.stopped };
+    const signal = AbortSignal.any([extra.signal, AbortSignal.timeout((timeout_s ?? 28_000) * 1000)]);
+    const token = extra._meta?.progressToken;
+    let ticks = 0;
+    const keepalive =
+      token !== undefined &&
+      setInterval(() => {
+        extra
+          .sendNotification({
+            method: 'notifications/progress',
+            params: { progressToken: token, progress: ++ticks, message: 'Listening' },
+          })
+          .catch(() => {});
+      }, KEEPALIVE_MS);
+    const unanswered = hub.unanswered();
+    const outcome = await hub.next(signal);
+    if (keepalive) clearInterval(keepalive);
+    const open = unanswered.length ? { still_open: unanswered } : {};
+    if (typeof outcome === 'object') return { status: 'task', task: shown(outcome), ...open };
+    return { status: outcome, next: AFTER_WAIT[outcome], ...open };
+  }
 
   server.registerTool(
     'talk_progress',
@@ -177,7 +218,8 @@ export function mcpServer(talk: Talk, version: string): McpServer {
     'talk_reply',
     {
       title: 'Answer by voice',
-      description: 'Finishes a task. The page shows `text` immediately and the voice may read it verbatim.',
+      description:
+        'Finishes a task. The page shows `text` immediately and the voice may read it verbatim. With then_wait it then waits for the next request and returns it, as talk_next would: one call instead of two, so the user is not kept waiting between them.',
       inputSchema: {
         task_id: z
           .string()
@@ -190,20 +232,49 @@ export function mcpServer(talk: Talk, version: string): McpServer {
           .string()
           .optional()
           .describe('Shown on the page as plain text and not read out: code, paths, links, lists, numbers.'),
+        silent: z
+          .boolean()
+          .optional()
+          .describe(
+            'Close the task without saying anything. Only when the task came with front_answer, or you were told what the fast front said, and that was right and complete.',
+          ),
+        then_wait: z
+          .boolean()
+          .optional()
+          .describe(
+            'After answering, wait for the next request and return it in this result (status "task"), so that no talk_next is needed. Use it for every reply, unless you still have to do something before you can listen again.',
+          ),
       },
     },
-    async ({ task_id, text, details }) => {
-      const heard = hub.reply(task_id, text, details);
+    async ({ task_id, text, details, silent, then_wait }, extra) => {
+      const { heard, held } = hub.answer(task_id, text, details, silent ?? false);
+      const more = news();
+      // Something to act on first: an answer that was not spoken, or requests that came in meanwhile.
+      const arrived = 'new_tasks' in more ? (more.new_tasks as unknown[]).length : 0;
+      const listen = then_wait && held === undefined && !arrived;
+      const next = listen ? await wait(undefined, extra) : undefined;
       return result({
         ok: true,
-        ...(hub.unanswered().length ? { still_open: hub.unanswered() } : {}),
+        ...(next ?? {}),
+        ...(held !== undefined
+          ? {
+              not_spoken: true,
+              front_answer: held,
+              front_note:
+                'While you worked, the fast front answered this task with front_answer, and the user has heard that. Your reply was not spoken and the task is closed. If the front was right, do nothing more about it. If it was wrong or left out something that matters, call talk_reply once more with this task_id and only the correction or the addition.',
+            }
+          : {}),
+        // After a wait, the wait has said what is open; the task it returns is not "still" open.
+        ...(!next && hub.unanswered().length ? { still_open: hub.unanswered() } : {}),
         ...(heard ? {} : { note: 'The user has hung up. They will hear this when they start talking again.' }),
-        ...news(),
-        ...(!talk.active()
-          ? { next: AFTER_WAIT.stopped }
-          : hub.awaited
-            ? {}
-            : { next: 'Handle new_tasks, if any. Then call talk_next.' }),
+        ...more,
+        ...(next
+          ? {}
+          : !talk.active()
+            ? { next: AFTER_WAIT.stopped }
+            : hub.awaited
+              ? {}
+              : { next: 'Handle new_tasks, if any. Then call talk_next.' }),
       });
     },
   );
@@ -307,6 +378,13 @@ export function describe(what: Record<string, unknown>): string {
   return text.length > 700 ? `${text.slice(0, 700)}…` : text;
 }
 
+function frontNext(f: FrontStatus): string {
+  if (f.error) return `The fast front could not be set up (${f.error}); mention it in a few words.`;
+  if (f.offer)
+    return `This project has a file for the fast front, ${f.offer}: with it, simple lookups are answered in a few seconds by a small model, while you work on the same request. It starts the programs listed in that file, so read it, tell the user in one line what it starts, and ask whether to use it; they can answer later. After a yes, call talk_start again with front_file. Do not wait for the answer: go on.`;
+  return 'The fast front is on: a small model answers simple lookups while you work on the same request, and you are told what it said.';
+}
+
 function discordNext(d: DiscordStatus): string {
   if (d.error) return `Discord could not be reached (${d.error}); say so in one line.`;
   if (d.invite)
@@ -320,6 +398,7 @@ function show(task: Task, approves = false) {
     source: task.source,
     authorization: approves ? AWAY_FROM_IT : AT_THE_TERMINAL,
     ...(task.request ? { request: task.request } : {}),
+    ...(task.front !== undefined ? { front_answer: task.front, front_next: FRONT_ANSWERED } : {}),
     said_since_last_task: task.conversation.map((l) => `${l.role === 'user' ? 'User' : 'Voice'}: ${l.text}`),
   };
 }

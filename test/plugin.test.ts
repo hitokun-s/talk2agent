@@ -93,6 +93,21 @@ describe('the built plugin', () => {
     ws.close();
   });
 
+  it('answers and waits for the next request in one call', async () => {
+    const [ws] = await open(`/ws${url.search}`);
+    const first = call('talk_next');
+    ws.send(JSON.stringify({ type: 'typed', text: 'one' }));
+    const { task } = await first;
+    const replied = call('talk_reply', { task_id: task.task_id, text: 'done', then_wait: true });
+    await new Promise((r) => setTimeout(r, 100));
+    ws.send(JSON.stringify({ type: 'typed', text: 'two' }));
+    const out = await replied;
+    expect(out).toMatchObject({ ok: true, status: 'task', task: { source: 'typed', request: 'two' } });
+    expect(out.next).toBeUndefined();
+    expect(await call('talk_reply', { task_id: out.task.task_id, text: 'done too' })).toMatchObject({ ok: true });
+    ws.close();
+  });
+
   it('passes on what was said during work, to the main agent only', async () => {
     const [ws] = await open(`/ws${url.search}`);
     ws.send(JSON.stringify({ type: 'typed', text: 'stop that' }));

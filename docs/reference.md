@@ -39,9 +39,35 @@ Fish Audio Live hears, takes turns and speaks, but something else has to write t
 
 ### On the Claude Code side
 
+- `talk_reply` with `then_wait` answers and waits for your next request in one call. Without it Claude would need a second step to listen again, and you would wait through it.
 - `talk_next` waits until you ask for something. Claude Code moves long tool calls to the background, so the terminal stays usable, and wakes Claude when a request arrives.
 - Longer work runs in a background fork, so that Claude is free to hear you.
 - For short work, a hook passes on what you say between two tool calls.
+
+### The fast front (experimental)
+
+Every request costs the agent a turn, which takes several seconds even when the answer is one lookup away. A project can give talk2agent a few read-only tools, and then each request goes two ways at once:
+
+- to the agent, as always;
+- to a small model (the one that writes the words for Fish Audio Live, `T2A_LLM_MODEL`) that may call those tools.
+
+The small model starts as soon as your words have settled for 0.3 seconds, before the voice has decided to hand them over, so every utterance costs one call of it. When a tool shows the complete answer, it says it, typically in two to four seconds. In every other case it passes, which costs nothing, because the agent is already at work. The agent is told what the front said, with the task or between its steps, and either closes the task without a word (`talk_reply` with `silent: true`) or says the correction. An answer of the agent that crosses with the front's is not spoken twice.
+
+To set it up, put a file at `.claude/t2a-front.json` in the project. It has the shape of `.mcp.json`. Because it starts programs, a file that merely lies in a project is not used by itself: when you start talking, Claude tells you what it would start and asks. To skip the question, name the file yourself with `T2A_FRONT` (a path relative to the project, such as `.claude/t2a-front.json`, then counts in every project that has one).
+
+```json
+{
+  "mcpServers": {
+    "notes": { "command": "node", "args": ["scripts/notes-mcp.mjs"], "env": { "READ_ONLY": "1" }, "tools": ["search", "show"] }
+  },
+  "notes": "skills/notes/SKILL.md"
+}
+```
+
+- The servers are started by talk2agent, apart from the ones Claude Code runs, in the project folder, when you start talking. They get the environment of their entry, not the keys of the voice providers.
+- `tools` limits a server to the tools named. Without it, all of its tools are offered.
+- `notes` is a text file, relative to this file, that tells the small model how to use the tools. A skill of the project fits.
+- **Give it only tools that cannot change anything.** These calls do not pass Claude Code's permission prompts. The small model is told to look things up only, but a tool that can write will sooner or later be used to.
 
 ## Settings
 
@@ -61,6 +87,7 @@ Environment variables, all optional.
 | `T2A_PORT` | `8890` | The next free port is used if it is taken |
 | `T2A_IDLE_MINUTES` | `10` | |
 | `T2A_OPEN_BROWSER` | `1`, or `0` with a Discord bot token | `0` only prints the URL; `1` opens the page |
+| `T2A_FRONT` | asked when the project has `.claude/t2a-front.json` | The file of [the fast front](#the-fast-front-experimental) to use without asking; `0` for never |
 | `T2A_LOG` | on | Diagnostic log; `0` for none, or a path |
 | `T2A_DISCORD_TOKEN` and others | | [Talking through Discord](discord.md) |
 
