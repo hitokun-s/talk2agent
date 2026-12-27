@@ -63,6 +63,17 @@ const TASK_LINE_CHARS = 600;
 const AWAY_AFTER_MS = 5000;
 /** What the fast front sees of the conversation. */
 const FRONT_LINES = 8;
+/** The user has stopped adding words for this long: the front starts on what was said, before any task. */
+const FRONT_EARLY_MS = 300;
+
+/** One run of the fast front. */
+interface FrontRun {
+  abort: AbortController;
+  started: number;
+  outcome: ReturnType<FrontDesk>;
+  answer?: string;
+  told?: boolean;
+}
 
 /** Where a call comes from, when it is not the page. */
 export interface Front {
@@ -111,7 +122,13 @@ export class Hub {
   /** Looks things up while the agent works, if the project set one up. */
   frontDesk?: FrontDesk;
   /** The front's run for each task that is not answered yet, and what came of it. */
-  private readonly fronts = new Map<string, { abort: AbortController; answer?: string; told?: boolean }>();
+  private readonly fronts = new Map<string, FrontRun>();
+  /**
+   * A run that started on the user's words alone, before the voice had made a task of them. The
+   * task that follows takes it over if the words are still the same; otherwise it is dropped.
+   */
+  private early?: { said: string; run: FrontRun };
+  private earlyTimer?: NodeJS.Timeout;
   /** Answers of the front that the agent has not seen yet. */
   private readonly frontNews: { task_id: string; said: string }[] = [];
   private language = 'en';
@@ -358,6 +375,7 @@ export class Hub {
   }
 
   stop(reason = 'closed') {
+    this.dropEarly();
     this.epoch++;
     const session = this.session;
     this.hungUp();
@@ -400,6 +418,42 @@ export class Hub {
       this.handedOver = Math.max(0, this.handedOver - cut);
     }
     this.emit({ type: 'transcript', role, delta, line: on.id });
+    if (role === 'user' && this.frontDesk) {
+      // More words: what the front began on is no longer the request.
+      this.dropEarly();
+      this.earlyTimer = setTimeout(() => this.startEarly(), FRONT_EARLY_MS);
+      this.earlyTimer.unref();
+    }
+  }
+
+  /** What the user said that no task has carried yet: the request in the making. */
+  private unsaid(): string {
+    return this.lines
+      .slice(this.handedOver)
+      .filter((l) => l.role === 'user')
+      .map((l) => l.text.trim())
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  private startEarly() {
+    const said = this.unsaid();
+    if (!said || !this.frontDesk) return;
+    this.early = { said, run: this.runFront(this.lines.slice(-FRONT_LINES)) };
+  }
+
+  private dropEarly() {
+    clearTimeout(this.earlyTimer);
+    this.early?.run.abort.abort();
+    this.early = undefined;
+  }
+
+  private runFront(lines: Line[]): FrontRun {
+    const abort = new AbortController();
+    const outcome = this.frontDesk!({ lines: lines.map((l) => ({ ...l })), language: this.language }, abort.signal);
+    // Nobody may be waiting for it yet.
+    outcome.catch(() => {});
+    return { abort, started: Date.now(), outcome };
   }
 
   private add(id: string, source: Task['source'], request?: string) {
@@ -478,23 +532,37 @@ export class Hub {
    * heard; the agent is told what the front said, and decides whether that was all.
    */
   private askFront(task: Task) {
-    const desk = this.frontDesk;
-    if (!desk) return;
-    const run = { abort: new AbortController() } as { abort: AbortController; answer?: string; told?: boolean };
-    this.fronts.set(task.id, run);
+    if (!this.frontDesk) return;
+    clearTimeout(this.earlyTimer);
     const asked = Date.now();
-    const lines = this.lines.slice(-FRONT_LINES).map((l) => ({ ...l }));
-    if (task.source === 'typed' && task.request) lines.push({ role: 'user', text: task.request });
-    desk({ lines, language: this.language }, run.abort.signal)
+    // `add` has moved the mark already, so the words of this task are no longer "unsaid": compare with the task's own.
+    const said = task.conversation
+      .filter((l) => l.role === 'user')
+      .map((l) => l.text)
+      .join(' ');
+    let run: FrontRun;
+    if (task.source === 'voice' && this.early && this.early.said === said) {
+      run = this.early.run;
+      this.early = undefined;
+    } else {
+      this.dropEarly();
+      const lines = this.lines.slice(-FRONT_LINES);
+      if (task.source === 'typed' && task.request) lines.push({ role: 'user', text: task.request });
+      run = this.runFront(lines);
+    }
+    this.fronts.set(task.id, run);
+    // How long before the task the front was already at work.
+    const lead_ms = asked - run.started;
+    run.outcome
       .then((outcome) => {
         // The agent was faster, or the task is gone.
         if (this.fronts.get(task.id) !== run || run.abort.signal.aborted) return;
         const ms = Date.now() - asked;
         if (!outcome.text) {
           this.fronts.delete(task.id);
-          return log('front.passed', { id: task.id, ms, why: outcome.why, calls: outcome.calls });
+          return log('front.passed', { id: task.id, ms, lead_ms, why: outcome.why, calls: outcome.calls });
         }
-        log('front.answered', { id: task.id, ms, calls: outcome.calls, chars: outcome.text.length });
+        log('front.answered', { id: task.id, ms, lead_ms, calls: outcome.calls, chars: outcome.text.length });
         run.answer = outcome.text;
         // Still waiting for the agent: it sees the answer with the task. Else it is told at its next step.
         if (this.queue.includes(task)) {

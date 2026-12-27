@@ -54,6 +54,16 @@ const NOT_CONFIGURED = [
   'Never ask for a key in the chat.',
 ].join(' ');
 
+/** What a tool call brings along that waiting needs. */
+interface Waiting {
+  signal: AbortSignal;
+  _meta?: { progressToken?: string | number };
+  sendNotification(notification: {
+    method: 'notifications/progress';
+    params: { progressToken: string | number; progress: number; message: string };
+  }): Promise<void>;
+}
+
 /** Keeps clients that drop silent calls from dropping this one. */
 const KEEPALIVE_MS = 60_000;
 
@@ -133,29 +143,32 @@ export function mcpServer(talk: Talk, version: string): McpServer {
           .describe('Give up after this many seconds. Leave it out unless your client limits how long a tool may run.'),
       },
     },
-    async ({ timeout_s }, extra) => {
-      if (!talk.active()) return result({ status: 'stopped', next: AFTER_WAIT.stopped });
-      const signal = AbortSignal.any([extra.signal, AbortSignal.timeout((timeout_s ?? 28_000) * 1000)]);
-      const token = extra._meta?.progressToken;
-      let ticks = 0;
-      const keepalive =
-        token !== undefined &&
-        setInterval(() => {
-          extra
-            .sendNotification({
-              method: 'notifications/progress',
-              params: { progressToken: token, progress: ++ticks, message: 'Listening' },
-            })
-            .catch(() => {});
-        }, KEEPALIVE_MS);
-      const unanswered = hub.unanswered();
-      const outcome = await hub.next(signal);
-      if (keepalive) clearInterval(keepalive);
-      const open = unanswered.length ? { still_open: unanswered } : {};
-      if (typeof outcome === 'object') return result({ status: 'task', task: shown(outcome), ...open });
-      return result({ status: outcome, next: AFTER_WAIT[outcome], ...open });
-    },
+    async ({ timeout_s }, extra) => result(await wait(timeout_s, extra)),
   );
+
+  /** Waits for the next request, as `talk_next` does. Also the second half of a reply with `then_wait`. */
+  async function wait(timeout_s: number | undefined, extra: Waiting): Promise<object> {
+    if (!talk.active()) return { status: 'stopped', next: AFTER_WAIT.stopped };
+    const signal = AbortSignal.any([extra.signal, AbortSignal.timeout((timeout_s ?? 28_000) * 1000)]);
+    const token = extra._meta?.progressToken;
+    let ticks = 0;
+    const keepalive =
+      token !== undefined &&
+      setInterval(() => {
+        extra
+          .sendNotification({
+            method: 'notifications/progress',
+            params: { progressToken: token, progress: ++ticks, message: 'Listening' },
+          })
+          .catch(() => {});
+      }, KEEPALIVE_MS);
+    const unanswered = hub.unanswered();
+    const outcome = await hub.next(signal);
+    if (keepalive) clearInterval(keepalive);
+    const open = unanswered.length ? { still_open: unanswered } : {};
+    if (typeof outcome === 'object') return { status: 'task', task: shown(outcome), ...open };
+    return { status: outcome, next: AFTER_WAIT[outcome], ...open };
+  }
 
   server.registerTool(
     'talk_progress',
@@ -182,7 +195,8 @@ export function mcpServer(talk: Talk, version: string): McpServer {
     'talk_reply',
     {
       title: 'Answer by voice',
-      description: 'Finishes a task. The page shows `text` immediately and the voice may read it verbatim.',
+      description:
+        'Finishes a task. The page shows `text` immediately and the voice may read it verbatim. With then_wait it then waits for the next request and returns it, as talk_next would: one call instead of two, so the user is not kept waiting between them.',
       inputSchema: {
         task_id: z
           .string()
@@ -201,12 +215,24 @@ export function mcpServer(talk: Talk, version: string): McpServer {
           .describe(
             'Close the task without saying anything. Only when the task came with front_answer, or you were told what the fast front said, and that was right and complete.',
           ),
+        then_wait: z
+          .boolean()
+          .optional()
+          .describe(
+            'After answering, wait for the next request and return it in this result (status "task"), so that no talk_next is needed. Use it for every reply, unless you still have to do something before you can listen again.',
+          ),
       },
     },
-    async ({ task_id, text, details, silent }) => {
+    async ({ task_id, text, details, silent, then_wait }, extra) => {
       const { heard, held } = hub.answer(task_id, text, details, silent ?? false);
+      const more = news();
+      // Something to act on first: an answer that was not spoken, or requests that came in meanwhile.
+      const arrived = 'new_tasks' in more ? (more.new_tasks as unknown[]).length : 0;
+      const listen = then_wait && held === undefined && !arrived;
+      const next = listen ? await wait(undefined, extra) : undefined;
       return result({
         ok: true,
+        ...(next ?? {}),
         ...(held !== undefined
           ? {
               not_spoken: true,
@@ -216,12 +242,14 @@ export function mcpServer(talk: Talk, version: string): McpServer {
           : {}),
         ...(hub.unanswered().length ? { still_open: hub.unanswered() } : {}),
         ...(heard ? {} : { note: 'The user has hung up. They will hear this when they start talking again.' }),
-        ...news(),
-        ...(!talk.active()
-          ? { next: AFTER_WAIT.stopped }
-          : hub.awaited
-            ? {}
-            : { next: 'Handle new_tasks, if any. Then call talk_next.' }),
+        ...more,
+        ...(next
+          ? {}
+          : !talk.active()
+            ? { next: AFTER_WAIT.stopped }
+            : hub.awaited
+              ? {}
+              : { next: 'Handle new_tasks, if any. Then call talk_next.' }),
       });
     },
   );

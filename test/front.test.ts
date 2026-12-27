@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FrontDesk, type FrontTool, McpTools, readFrontFile } from '../src/front.js';
 import { hookOutput } from '../src/hook.js';
 import { Hub } from '../src/hub.js';
@@ -257,6 +257,49 @@ describe('the front beside the agent', () => {
     expect(hub.drainFront()).toEqual([]);
     expect(hub.answer('a', '', undefined, true)).toEqual({ heard: true });
     expect(said).toHaveLength(2);
+  });
+
+  it('starts on the user’s words before the voice has made a task of them', async () => {
+    vi.useFakeTimers();
+    try {
+      const { said, state, front } = await calling();
+      const next = hub.next(never());
+      // "How many works?" was heard in `calling`. Nothing happens while the user may still be talking.
+      expect(front.asked).toHaveLength(0);
+      vi.advanceTimersByTime(300);
+      expect(front.asked).toHaveLength(1);
+      await front.answer('Five.');
+      // Nobody asked for anything yet: the answer waits.
+      expect(said).toEqual([]);
+      vi.advanceTimersByTime(700);
+      state.events.task('a');
+      await next;
+      await Promise.resolve();
+      expect(front.asked).toHaveLength(1);
+      expect(said).toEqual(['Five.']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops an early start when the user goes on talking', async () => {
+    vi.useFakeTimers();
+    try {
+      const { said, state, front } = await calling();
+      const next = hub.next(never());
+      vi.advanceTimersByTime(300);
+      state.events.transcript('user', ' And how many chapters?');
+      expect(front.asked[0]!.signal.aborted).toBe(true);
+      state.events.task('a');
+      await next;
+      // The task came before the words had settled again: the front starts on all of them.
+      expect(front.asked).toHaveLength(2);
+      expect(front.asked[1]!.lines.at(-1)!.text).toBe('How many works? And how many chapters?');
+      await front.answer('Five works.');
+      expect(said).toEqual(['Five works.']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stops the front when the agent answers first, and says nothing when the front passes', async () => {

@@ -14,8 +14,8 @@ The user talks to a voice model on a web page, or through Discord from their pho
    If it answers `not configured`, an API key is missing: do what `next` says. In short, look for a `.env` in the project that has one of the key names (names only, never a value), ask the user whether to use it, and call `talk_start` again with `env_file`. Then carry on here.
 2. Call `talk_next`. It waits until the user asks for something. It may move to the background; that is expected. End your turn then, and carry on when its result arrives. Do not poll, and do not call it again while one is waiting.
 3. Do what was asked, or start it in a fork (below).
-4. Call `talk_reply` with the `task_id` for every task, even when the answer is "that did not work" or a question back. `still_open` in a result lists tasks you have not answered; cancelled ones need an answer too.
-5. Go to step 2. Stop the loop when `talk_next` says so, or when the user says goodbye: then call `talk_stop`.
+4. Call `talk_reply` with the `task_id` for every task, even when the answer is "that did not work" or a question back. `still_open` in a result lists tasks you have not answered; cancelled ones need an answer too. Pass `then_wait: true` unless something is left to do before you can listen again: the call then waits like `talk_next` and its result carries the next task, so that the user is not kept waiting between two calls. Go on from step 3 with that task.
+5. After a reply without `then_wait`, go to step 2. Stop the loop when a wait says so, or when the user says goodbye: then call `talk_stop`.
 
 ## Keep listening while you work
 

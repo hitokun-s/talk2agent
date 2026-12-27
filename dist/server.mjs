@@ -43118,6 +43118,7 @@ var TASK_LINES = 12;
 var TASK_LINE_CHARS = 600;
 var AWAY_AFTER_MS = 5e3;
 var FRONT_LINES = 8;
+var FRONT_EARLY_MS = 300;
 var Hub = class {
   constructor(idleMs) {
     this.idleMs = idleMs;
@@ -43161,6 +43162,12 @@ var Hub = class {
   frontDesk;
   /** The front's run for each task that is not answered yet, and what came of it. */
   fronts = /* @__PURE__ */ new Map();
+  /**
+   * A run that started on the user's words alone, before the voice had made a task of them. The
+   * task that follows takes it over if the words are still the same; otherwise it is dropped.
+   */
+  early;
+  earlyTimer;
   /** Answers of the front that the agent has not seen yet. */
   frontNews = [];
   language = "en";
@@ -43373,6 +43380,7 @@ Tell the user in their language, and that they can allow or deny it with the but
     this.asking = void 0;
   }
   stop(reason2 = "closed") {
+    this.dropEarly();
     this.epoch++;
     const session = this.session;
     this.hungUp();
@@ -43410,6 +43418,32 @@ Tell the user in their language, and that they can allow or deny it with the but
       this.handedOver = Math.max(0, this.handedOver - cut);
     }
     this.emit({ type: "transcript", role, delta, line: on.id });
+    if (role === "user" && this.frontDesk) {
+      this.dropEarly();
+      this.earlyTimer = setTimeout(() => this.startEarly(), FRONT_EARLY_MS);
+      this.earlyTimer.unref();
+    }
+  }
+  /** What the user said that no task has carried yet: the request in the making. */
+  unsaid() {
+    return this.lines.slice(this.handedOver).filter((l) => l.role === "user").map((l) => l.text.trim()).filter(Boolean).join(" ");
+  }
+  startEarly() {
+    const said = this.unsaid();
+    if (!said || !this.frontDesk) return;
+    this.early = { said, run: this.runFront(this.lines.slice(-FRONT_LINES)) };
+  }
+  dropEarly() {
+    clearTimeout(this.earlyTimer);
+    this.early?.run.abort.abort();
+    this.early = void 0;
+  }
+  runFront(lines) {
+    const abort = new AbortController();
+    const outcome = this.frontDesk({ lines: lines.map((l) => ({ ...l })), language: this.language }, abort.signal);
+    outcome.catch(() => {
+    });
+    return { abort, started: Date.now(), outcome };
   }
   add(id, source, request) {
     this.lastActivity = Date.now();
@@ -43476,21 +43510,30 @@ Tell the user in their language, and that they can allow or deny it with the but
    * heard; the agent is told what the front said, and decides whether that was all.
    */
   askFront(task) {
-    const desk = this.frontDesk;
-    if (!desk) return;
-    const run = { abort: new AbortController() };
-    this.fronts.set(task.id, run);
+    if (!this.frontDesk) return;
+    clearTimeout(this.earlyTimer);
     const asked = Date.now();
-    const lines = this.lines.slice(-FRONT_LINES).map((l) => ({ ...l }));
-    if (task.source === "typed" && task.request) lines.push({ role: "user", text: task.request });
-    desk({ lines, language: this.language }, run.abort.signal).then((outcome) => {
+    const said = task.conversation.filter((l) => l.role === "user").map((l) => l.text).join(" ");
+    let run;
+    if (task.source === "voice" && this.early && this.early.said === said) {
+      run = this.early.run;
+      this.early = void 0;
+    } else {
+      this.dropEarly();
+      const lines = this.lines.slice(-FRONT_LINES);
+      if (task.source === "typed" && task.request) lines.push({ role: "user", text: task.request });
+      run = this.runFront(lines);
+    }
+    this.fronts.set(task.id, run);
+    const lead_ms = asked - run.started;
+    run.outcome.then((outcome) => {
       if (this.fronts.get(task.id) !== run || run.abort.signal.aborted) return;
       const ms = Date.now() - asked;
       if (!outcome.text) {
         this.fronts.delete(task.id);
-        return log("front.passed", { id: task.id, ms, why: outcome.why, calls: outcome.calls });
+        return log("front.passed", { id: task.id, ms, lead_ms, why: outcome.why, calls: outcome.calls });
       }
-      log("front.answered", { id: task.id, ms, calls: outcome.calls, chars: outcome.text.length });
+      log("front.answered", { id: task.id, ms, lead_ms, calls: outcome.calls, chars: outcome.text.length });
       run.answer = outcome.text;
       if (this.queue.includes(task)) {
         task.front = outcome.text;
@@ -45217,26 +45260,27 @@ function mcpServer(talk, version2) {
         timeout_s: external_exports.number().min(1).max(28e3).optional().describe("Give up after this many seconds. Leave it out unless your client limits how long a tool may run.")
       }
     },
-    async ({ timeout_s }, extra) => {
-      if (!talk.active()) return result({ status: "stopped", next: AFTER_WAIT.stopped });
-      const signal = AbortSignal.any([extra.signal, AbortSignal.timeout((timeout_s ?? 28e3) * 1e3)]);
-      const token = extra._meta?.progressToken;
-      let ticks = 0;
-      const keepalive = token !== void 0 && setInterval(() => {
-        extra.sendNotification({
-          method: "notifications/progress",
-          params: { progressToken: token, progress: ++ticks, message: "Listening" }
-        }).catch(() => {
-        });
-      }, KEEPALIVE_MS);
-      const unanswered = hub2.unanswered();
-      const outcome = await hub2.next(signal);
-      if (keepalive) clearInterval(keepalive);
-      const open2 = unanswered.length ? { still_open: unanswered } : {};
-      if (typeof outcome === "object") return result({ status: "task", task: shown(outcome), ...open2 });
-      return result({ status: outcome, next: AFTER_WAIT[outcome], ...open2 });
-    }
+    async ({ timeout_s }, extra) => result(await wait(timeout_s, extra))
   );
+  async function wait(timeout_s, extra) {
+    if (!talk.active()) return { status: "stopped", next: AFTER_WAIT.stopped };
+    const signal = AbortSignal.any([extra.signal, AbortSignal.timeout((timeout_s ?? 28e3) * 1e3)]);
+    const token = extra._meta?.progressToken;
+    let ticks = 0;
+    const keepalive = token !== void 0 && setInterval(() => {
+      extra.sendNotification({
+        method: "notifications/progress",
+        params: { progressToken: token, progress: ++ticks, message: "Listening" }
+      }).catch(() => {
+      });
+    }, KEEPALIVE_MS);
+    const unanswered = hub2.unanswered();
+    const outcome = await hub2.next(signal);
+    if (keepalive) clearInterval(keepalive);
+    const open2 = unanswered.length ? { still_open: unanswered } : {};
+    if (typeof outcome === "object") return { status: "task", task: shown(outcome), ...open2 };
+    return { status: outcome, next: AFTER_WAIT[outcome], ...open2 };
+  }
   server2.registerTool(
     "talk_progress",
     {
@@ -45257,20 +45301,28 @@ function mcpServer(talk, version2) {
     "talk_reply",
     {
       title: "Answer by voice",
-      description: "Finishes a task. The page shows `text` immediately and the voice may read it verbatim.",
+      description: "Finishes a task. The page shows `text` immediately and the voice may read it verbatim. With then_wait it then waits for the next request and returns it, as talk_next would: one call instead of two, so the user is not kept waiting between them.",
       inputSchema: {
         task_id: external_exports.string().optional().describe("The task this answers. Leave it out to tell the user something they did not ask for."),
         text: external_exports.string().describe("What to say: the outcome first, in one to four plain sentences. No Markdown, code or paths."),
         details: external_exports.string().optional().describe("Shown on the page as plain text and not read out: code, paths, links, lists, numbers."),
         silent: external_exports.boolean().optional().describe(
           "Close the task without saying anything. Only when the task came with front_answer, or you were told what the fast front said, and that was right and complete."
+        ),
+        then_wait: external_exports.boolean().optional().describe(
+          'After answering, wait for the next request and return it in this result (status "task"), so that no talk_next is needed. Use it for every reply, unless you still have to do something before you can listen again.'
         )
       }
     },
-    async ({ task_id, text, details, silent }) => {
+    async ({ task_id, text, details, silent, then_wait }, extra) => {
       const { heard, held } = hub2.answer(task_id, text, details, silent ?? false);
+      const more = news();
+      const arrived = "new_tasks" in more ? more.new_tasks.length : 0;
+      const listen = then_wait && held === void 0 && !arrived;
+      const next = listen ? await wait(void 0, extra) : void 0;
       return result({
         ok: true,
+        ...next ?? {},
         ...held !== void 0 ? {
           not_spoken: true,
           front_answer: held,
@@ -45278,8 +45330,8 @@ function mcpServer(talk, version2) {
         } : {},
         ...hub2.unanswered().length ? { still_open: hub2.unanswered() } : {},
         ...heard ? {} : { note: "The user has hung up. They will hear this when they start talking again." },
-        ...news(),
-        ...!talk.active() ? { next: AFTER_WAIT.stopped } : hub2.awaited ? {} : { next: "Handle new_tasks, if any. Then call talk_next." }
+        ...more,
+        ...next ? {} : !talk.active() ? { next: AFTER_WAIT.stopped } : hub2.awaited ? {} : { next: "Handle new_tasks, if any. Then call talk_next." }
       });
     }
   );
