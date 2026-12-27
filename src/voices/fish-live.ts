@@ -88,6 +88,10 @@ class FishLiveSession implements VoiceSession {
     this.dialogue?.speak(text);
   }
 
+  permission(text: string, answer: (allow: boolean) => void) {
+    return this.dialogue?.permission(text, answer) ?? (() => {});
+  }
+
   close() {
     this.finish('closed');
   }
@@ -187,16 +191,18 @@ function instructions(options: ConnectOptions, rules: FishEvent | undefined): st
       : '',
     rules?.avoid?.length ? `Avoid: ${rules.avoid.join(', ').replaceAll('_', ' ')}.` : '',
   ];
-  return `${persona(options.language)}
+  return `${persona(options.language, options.approves)}
 
 ${speech.filter(Boolean).join('\n')}
 
 To hand something over, call ask_agent. Say a few words first, then call it in the same answer. The result arrives later by itself; until then, do not call it again for the same thing.
 
 ${handoffRules('Call ask_agent')}
-
+${options.approves ? `\n${PERMISSION_RULES}\n` : ''}
 What the user says reaches you through speech recognition, so expect misheard words, above all names.${earlier(options.history)}`;
 }
+
+const PERMISSION_RULES = `When you are told that permission is needed, say in one short sentence what the agent wants to do and ask whether to allow it. While that question is open you have a second tool, answer_permission. Call it when the user answers: allow true for a clear yes, false for a clear no. Do not use ask_agent for that answer. If the user says something else, or you are not sure which they meant, ask again; if they ask for something new, hand that over as usual and leave the question open.`;
 
 function explain(code: number, detail: string): string {
   const meaning: Record<number, string> = {

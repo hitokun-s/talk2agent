@@ -48,6 +48,11 @@ export interface ConnectOptions {
   pace?: import('../prompt.js').Pace;
   /** What was said before, when the user hangs up and comes back. */
   history: Line[];
+  /**
+   * The user may answer Claude Code's permission prompts by voice in this call. They chose that
+   * for calls from where there is no terminal to look at.
+   */
+  approves?: boolean;
   /** `webrtc` transport only: the browser's SDP offer. */
   sdp?: string;
 }
@@ -63,6 +68,12 @@ export interface VoiceSession {
   instruct?(text: string): void;
   /** Something the voice should tell the user, in its own words. */
   speak(text: string, taskId?: string): void;
+  /**
+   * Asks the user whether Claude Code may do `text`, and calls `answer` with their yes or no.
+   * Returns how to take the question back when it was settled elsewhere. Only called when the
+   * call was connected with `approves`.
+   */
+  permission?(text: string, answer: (allow: boolean) => void): () => void;
   /** Already written for speech by the agent. Never use this for system instructions. */
   speakAnswer?(text: string): void;
   close(): void;

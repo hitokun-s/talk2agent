@@ -13,7 +13,8 @@ await build({
   banner: {
     js: "#!/usr/bin/env node\nimport { createRequire as __cr } from 'node:module';\nconst require = __cr(import.meta.url);",
   },
-  external: ['bufferutil', 'utf-8-validate'],
+  // The Discord libraries have native parts and are optional: they stay in node_modules.
+  external: ['bufferutil', 'utf-8-validate', 'discord.js', '@discordjs/voice', '@discordjs/opus', 'opusscript'],
   legalComments: 'eof',
   plugins: [
     {

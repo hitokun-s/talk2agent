@@ -35,4 +35,8 @@ Claude Code と Node.js 20 以上を用意し、Claude Code でプラグイン�
 
 権限の確認は声と画面でお知らせします。**許可・拒否は Claude Code で行ってください。** 音声や会話の内容、返答は選択したサービスに送信されます。通話ページの URL は共有しないでください。
 
-[音声モデル・設定・トラブルシューティング](docs/reference.ja.md) · [MIT ライセンス](LICENSE)
+## スマホから
+
+Claude Code を家の PC で動かしたまま、Discord 経由で話せます。ボイスチャンネルに入ると bot が入ってきます。文字で頼むこと、結果を読むこと、権限の確認にボタンや声で答えることもできます。Discord は追加の入口で、bot のトークンがなければ今までと変わらず、あればページと Discord の両方が使えます。[Discord の設定](docs/discord.ja.md)。
+
+[音声モデル・設定・トラブルシューティング](docs/reference.ja.md) · [Discord](docs/discord.ja.md) · [MIT ライセンス](LICENSE)

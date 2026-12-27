@@ -23,6 +23,7 @@ export type AgentState = 'away' | 'listening' | 'working';
 export type HubEvent =
   | { type: 'ready' }
   | { type: 'permission' }
+  | { type: 'approval'; id: string; text: string; state: 'asked' | 'allowed' | 'denied' | 'expired' }
   | { type: 'transcript'; role: Line['role']; delta: string; line: number }
   | { type: 'task'; id: string; text: string; state: 'sent' | 'taken' | 'done' }
   | { type: 'note'; text: string }
@@ -45,6 +46,14 @@ const TASK_LINE_CHARS = 600;
 /** The agent is between two calls for a moment; do not report it as gone right away. */
 const AWAY_AFTER_MS = 5000;
 
+/** Where a call comes from, when it is not the page. */
+export interface Front {
+  /** Speech to play, 24 kHz mono s16le. */
+  audio(pcm: Uint8Array): void;
+  /** Whether a spoken yes or no answers Claude Code's permission prompts in this call. */
+  approves?: boolean;
+}
+
 /**
  * Joins one spoken conversation to one agent. It outlives the conversation: the user can hang up
  * and come back while the agent works, and hears the result then.
@@ -53,7 +62,19 @@ export class Hub {
   onEvent: (e: HubEvent) => void = () => {};
   onAudio: (pcm: Uint8Array) => void = () => {};
 
+  private readonly listeners = new Set<(e: HubEvent) => void>();
   private session?: VoiceSession;
+  /** Who started the current call, unless it was the page. */
+  private front?: Front;
+  /**
+   * Set while somewhere other than the terminal can answer a permission prompt with a button
+   * (Discord). The user chose that for when they are away from the terminal.
+   */
+  approver = false;
+  private readonly approvals = new Map<string, { text: string; settle(allow: boolean | undefined): void }>();
+  private approvalIds = 0;
+  /** The permission question the voice is putting to the user, and how to take it back. */
+  private asking?: { id: string; cancel?: () => void };
   /** Counts conversations, so that a late event from an old one is ignored. */
   private epoch = 0;
   private lines: Line[] = [];
@@ -80,6 +101,17 @@ export class Hub {
     this.idleTimer.unref();
   }
 
+  /** For a second front end: the page keeps `onEvent`. Returns how to stop listening. */
+  listen(listener: (e: HubEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(e: HubEvent) {
+    this.onEvent(e);
+    for (const listener of this.listeners) listener(e);
+  }
+
   // Only a counter crosses the browser boundary. Speech stays in the usual task flow.
   get backlog() {
     return { queued: this.queue.length, revision: this.serial };
@@ -87,10 +119,88 @@ export class Hub {
 
   permissionNotice() {
     if (!this.session) return;
-    this.onEvent({ type: 'permission' });
+    this.emit({ type: 'permission' });
     this.session.speak(
       'Tell the user in their language that Claude Code needs permission. They must review the prompt in Claude Code. A spoken answer cannot grant permission.',
     );
+  }
+
+  /** Whether the current call came from somewhere other than the page, which then must not end it. */
+  get elsewhere() {
+    return !!this.session && !!this.front;
+  }
+
+  /** Whether the user can answer a permission prompt from where they are, without the terminal. */
+  get approves() {
+    return this.approver || (!!this.session && !!this.front?.approves);
+  }
+
+  /**
+   * Puts a permission prompt of Claude Code to the user where they are: as buttons, and by voice
+   * in a call that allows it. Resolves with their answer, or with undefined when none came (then
+   * the prompt in the terminal decides). From the page, the user is only told to look there.
+   */
+  askPermission(text: string, timeoutMs: number, signal?: AbortSignal): Promise<boolean | undefined> {
+    if (!this.approves) {
+      this.permissionNotice();
+      return Promise.resolve(undefined);
+    }
+    if (signal?.aborted) return Promise.resolve(undefined);
+    const id = `approval_${++this.approvalIds}`;
+    this.lastActivity = Date.now();
+    return new Promise((resolve) => {
+      const settle = (allow: boolean | undefined) => {
+        if (!this.approvals.delete(id)) return;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', expire);
+        const state = allow === undefined ? 'expired' : allow ? 'allowed' : 'denied';
+        // That something was asked and how it ended. Never what.
+        log('approval', { id, state });
+        this.emit({ type: 'approval', id, text, state });
+        if (this.asking?.id === id) {
+          this.asking.cancel?.();
+          this.asking = undefined;
+        }
+        resolve(allow);
+        this.askByVoice();
+      };
+      const expire = () => settle(undefined);
+      const timer = setTimeout(expire, timeoutMs);
+      timer.unref();
+      signal?.addEventListener('abort', expire, { once: true });
+      this.approvals.set(id, { text, settle });
+      this.emit({ type: 'approval', id, text, state: 'asked' });
+      this.askByVoice();
+    });
+  }
+
+  /** A button or a typed word. Without an id, it answers the oldest open question. */
+  answerPermission(allow: boolean, id?: string): boolean {
+    const entry = id ? this.approvals.get(id) : this.approvals.values().next().value;
+    if (!entry) return false;
+    this.lastActivity = Date.now();
+    entry.settle(allow);
+    return true;
+  }
+
+  get approvalsOpen() {
+    return this.approvals.size;
+  }
+
+  /** One question at a time: a yes must not be taken for the wrong one. */
+  private askByVoice() {
+    const session = this.session;
+    if (this.asking || !session || !this.front?.approves) return;
+    const next = this.approvals.entries().next().value;
+    if (!next) return;
+    const [id, { text, settle }] = next;
+    this.asking = { id };
+    if (session.permission) this.asking.cancel = session.permission(text, (allow) => settle(allow));
+    else {
+      session.speak(
+        `Claude Code is waiting for permission to do this: ${text}\nTell the user in their language, and that they can allow or deny it with the buttons in the chat.`,
+      );
+    }
   }
 
   // Keep a Stop/PostToolBatch hook in the interrupted turn from consuming the
@@ -145,7 +255,11 @@ export class Hub {
   // ---- the user's side ----
 
   /** Starts a conversation, ending any other. Returns the SDP answer for `webrtc` voices. */
-  async start(voice: Voice, options: Omit<ConnectOptions, 'history'>): Promise<string | undefined> {
+  async start(
+    voice: Voice,
+    options: Omit<ConnectOptions, 'history' | 'approves'>,
+    front?: Front,
+  ): Promise<string | undefined> {
     this.stop('replaced');
     const epoch = ++this.epoch;
     const live = <A extends unknown[]>(f: (...a: A) => void) => {
@@ -160,9 +274,10 @@ export class Hub {
     let isReady = false;
     const onReady = () => {
       if (!this.session || !isReady) return;
-      this.onEvent({ type: 'ready' });
-      this.onEvent({ type: 'agent', state: this.state });
+      this.emit({ type: 'ready' });
+      this.emit({ type: 'agent', state: this.state });
       for (const text of this.undelivered.splice(0)) this.session.speak(text);
+      this.askByVoice();
     };
     let said = { user: 0, assistant: 0 };
     const events: VoiceEvents = {
@@ -181,40 +296,48 @@ export class Hub {
         log('voice.task', { id });
         this.add(id, 'voice', request);
       }),
-      usage: live((seconds) => this.onEvent({ type: 'usage', seconds })),
+      usage: live((seconds) => this.emit({ type: 'usage', seconds })),
       error: live((message) => {
         log('voice.error', { message });
-        this.onEvent({ type: 'error', message });
+        this.emit({ type: 'error', message });
       }),
-      flush: live(() => this.onEvent({ type: 'flush' })),
-      audio: live((pcm) => this.onAudio(pcm)),
+      flush: live(() => this.emit({ type: 'flush' })),
+      audio: live((pcm) => (front ? front.audio(pcm) : this.onAudio(pcm))),
       closed: live((reason) => {
         log('voice.closed', { reason, heard_chars: said.user, said_chars: said.assistant });
         said = { user: 0, assistant: 0 };
         if (reason === 'content') this.filtered();
-        this.session = undefined;
+        this.hungUp();
         this.epoch++;
-        this.onEvent({ type: 'ended', reason });
+        this.emit({ type: 'ended', reason });
       }),
     };
-    const session = await voice.connect({ ...options, history }, events);
+    const session = await voice.connect({ ...options, history, approves: !!front?.approves }, events);
     if (epoch !== this.epoch) {
       session.close(); // Hung up while connecting.
       return undefined;
     }
     this.session = session;
+    this.front = front;
     this.lastActivity = Date.now();
     onReady();
     return session.answer;
   }
 
+  /** The voice is gone. An open permission question stays, for the buttons, until it times out. */
+  private hungUp() {
+    this.session = undefined;
+    this.front = undefined;
+    this.asking = undefined;
+  }
+
   stop(reason = 'closed') {
     this.epoch++;
     const session = this.session;
-    this.session = undefined;
+    this.hungUp();
     if (!session) return;
     session.close();
-    this.onEvent({ type: 'ended', reason });
+    this.emit({ type: 'ended', reason });
   }
 
   audioIn(pcm: Uint8Array) {
@@ -222,9 +345,11 @@ export class Hub {
   }
 
   /** Typed in the page: for names, paths and links that are no fun to spell out loud. */
-  type(text: string) {
+  type(text: string): string {
     this.session?.note(`The user typed this to the agent, which is handling it: ${text}`);
-    this.add(`typed_${++this.typed}`, 'typed', text);
+    const id = `typed_${++this.typed}`;
+    this.add(id, 'typed', text);
+    return id;
   }
 
   private heard(role: Line['role'], delta: string) {
@@ -248,7 +373,7 @@ export class Hub {
       this.lines.splice(0, cut);
       this.handedOver = Math.max(0, this.handedOver - cut);
     }
-    this.onEvent({ type: 'transcript', role, delta, line: on.id });
+    this.emit({ type: 'transcript', role, delta, line: on.id });
   }
 
   private add(id: string, source: Task['source'], request?: string) {
@@ -316,7 +441,7 @@ export class Hub {
 
   progress(id: string | undefined, text: string, aloud: boolean) {
     this.lastActivity = Date.now();
-    this.onEvent({ type: 'note', text });
+    this.emit({ type: 'note', text });
     if (aloud) this.session?.speak(text, id);
     else this.session?.note(text, id);
   }
@@ -342,7 +467,7 @@ export class Hub {
         });
       }
     }
-    this.onEvent({ type: 'result', text, ...(details ? { details } : {}) });
+    this.emit({ type: 'result', text, ...(details ? { details } : {}) });
     this.updateAgent();
     if (this.session) {
       if (this.session.speakAnswer) this.session.speakAnswer(text);
@@ -381,7 +506,7 @@ export class Hub {
 
   private report(task: Task, state: 'sent' | 'taken' | 'done') {
     const said = task.conversation.filter((l) => l.role === 'user').at(-1)?.text;
-    this.onEvent({ type: 'task', id: task.id, text: task.request ?? said ?? '', state });
+    this.emit({ type: 'task', id: task.id, text: task.request ?? said ?? '', state });
   }
 
   private updateAgent() {
@@ -395,7 +520,7 @@ export class Hub {
   private setAgent(state: AgentState) {
     if (state === this.state) return;
     this.state = state;
-    this.onEvent({ type: 'agent', state });
+    this.emit({ type: 'agent', state });
   }
 
   private checkIdle() {
