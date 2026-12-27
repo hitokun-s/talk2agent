@@ -29,8 +29,8 @@ For what is true right now, look instead of reading:
 Enough to answer at once. Read the file for anything more exact.
 
 - **It is one plugin with two ways in.** The page in the browser always works. Discord is added only when a bot token is set (`T2A_DISCORD_TOKEN`). There is no option to pick one: with a token, `/t2a:talk` opens the page and brings the bot online, and the user talks from either. One call at a time.
-- **Voices.** The page offers GPT-Live and Fish Audio Live. Discord can only use Fish Audio Live, because GPT-Live runs in the browser.
-- **Approving.** From the page, a spoken yes approves nothing; permission prompts are answered in Claude Code. Through Discord, prompts are written there with Allow and Deny buttons, and in a call the voice asks and a clear yes or no answers. Without an answer in four minutes, the prompt in the terminal decides.
+- **Voices.** GPT-Live and Fish Audio Live, on the page and through Discord. The page lets the user pick; Discord uses `T2A_VOICE`, or else the first whose keys are set, which is GPT-Live.
+- **Approving.** From the page, a spoken yes approves nothing; permission prompts are answered in Claude Code. Through Discord, prompts are written there with Allow and Deny buttons; in a call with Fish Audio Live the voice also asks and a clear yes or no answers, while GPT-Live points to the buttons. Without an answer in four minutes, the prompt in the terminal decides.
 - **Only the owner is heard** in Discord: one account, in voice, text and buttons.
 - **It works in any project.** The agent that answers is the Claude Code session where `/t2a:talk` was run, with that project's files and tools. To talk to another project, run it there; one bot serves one session at a time.
 - **It costs money while connected**, silence included, paid to the voice providers. It hangs up after ten minutes of silence.

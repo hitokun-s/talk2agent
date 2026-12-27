@@ -10,7 +10,7 @@ Only you are heard. The bot listens to one Discord account, its owner's, in voic
 
 ## Set it up once
 
-You need Node.js 22.12 or later, and a voice whose audio can pass through talk2agent: **Fish Audio Live 3**. GPT-Live runs in the browser and cannot be used here yet.
+You need Node.js 22.12 or later. Both voices work here: **GPT-Live**, which needs only the OpenAI key, and **Fish Audio Live 3**. The audio passes through talk2agent on your computer, since there is no browser.
 
 1. **Create the bot.** In the [Discord Developer Portal](https://discord.com/developers/applications), press **New Application**. On its **Bot** page, press **Reset Token** and copy the token. On the same page, turn on **Message Content Intent**; without it the bot only reads direct messages and messages that mention it.
 2. **Give talk2agent the token.** In Claude Code, open `/plugin`, choose t2a, and fill in **Discord bot token**; then restart Claude Code. Or set `T2A_DISCORD_TOKEN` in your shell, or in a `.env` file named by `T2A_ENV_FILE`. Never paste it into a chat.
@@ -29,15 +29,15 @@ After ten minutes of silence the bot hangs up by itself, so that a forgotten cal
 | Type a name, a path or a link | Write in the voice channel's chat, or in a direct message to the bot |
 | Read code, paths and links | They are written to the same chat |
 | Work without a call | Write to the bot in a direct message. The answer comes back there |
-| Answer a permission prompt | Press **Allow** or **Deny**, write `yes` or `no`, or say it |
+| Answer a permission prompt | Press **Allow** or **Deny**, or write `yes` or `no`. With Fish Audio Live you can also say it |
 
 ## The page and Discord together
 
 Discord is an addition, not a mode. Without `T2A_DISCORD_TOKEN`, nothing changes: `/t2a:talk` opens the page and Discord is never contacted. With the token, `/t2a:talk` opens the page and brings the bot online, and you talk from whichever you like.
 
 - **One call at a time.** Starting a call in one place ends the call in the other.
-- **Voices.** The page offers GPT-Live and Fish Audio Live; Discord only Fish Audio Live.
-- **A spoken yes** approves only in a call through Discord. From the page it approves nothing, as before.
+- **Voices.** Both offer GPT-Live and Fish Audio Live. On the page you pick one; Discord uses `T2A_VOICE`, or else the first that has its keys, which is GPT-Live.
+- **A spoken yes** approves only in a call through Discord with Fish Audio Live. From the page it approves nothing, as before.
 - **The buttons** are written to Discord whenever the bot is online, also while you talk through the page.
 - **Discord only.** Set `T2A_OPEN_BROWSER=0` and the page is not opened; its URL is only printed.
 
@@ -46,7 +46,7 @@ Discord is an addition, not a mode. Without `T2A_DISCORD_TOKEN`, nothing changes
 From the page, a spoken yes never approves anything: you are at the computer, and the prompt in Claude Code is in front of you. Through Discord you are not, so talk2agent passes the prompt on and takes your answer:
 
 - It is written to the chat, with what Claude Code wants to do and two buttons.
-- In a call, the voice also asks. A clear "yes" allows it and a clear "no" denies it. Anything else leaves it open.
+- In a call, the voice also tells you. With Fish Audio Live it asks, and a clear "yes" allows it and a clear "no" denies it; anything else leaves it open. GPT-Live cannot pass a spoken answer on, so it points you to the buttons.
 - After four minutes without an answer, nothing is decided, and the prompt in the terminal stays as it was.
 
 This is as safe as your Discord account: whoever can speak or press buttons as you can approve a command on your computer. Use a private server, keep two-factor authentication on, and keep Claude Code's own deny rules for what must never run. A deny rule cannot be approved from here.
@@ -59,7 +59,8 @@ This is as safe as your Discord account: whoever can speak or press buttons as y
 | `T2A_DISCORD_USER` | the bot's owner | The one Discord user ID to listen to |
 | `T2A_LANGUAGE` | from the system locale | The language of a call that starts without the page |
 | `T2A_PACE` | `normal` | `slow`, `normal`, `fast` or `faster` |
-| `T2A_VOICE`, `T2A_FISH_VOICE` | | As for the page |
+| `T2A_VOICE` | first usable | `gpt-live` or `fish-live` |
+| `T2A_GPT_LIVE_VOICE`, `T2A_FISH_VOICE` | | As for the page |
 
 ## When it does not work
 

@@ -13,7 +13,7 @@
 |---|---|---|
 | モデル | `gpt-live-1.1` | `live-3` と、返事の文章を作る小さな LLM |
 | キー | OpenAI | OpenAI ＋ Fish Audio |
-| 音の通り道 | ブラウザ ⇄ OpenAI（WebRTC） | ブラウザ ⇄ 手元の PC ⇄ Fish Audio |
+| 音の通り道 | ブラウザ ⇄ OpenAI（WebRTC）。Discord 経由では 手元の PC ⇄ OpenAI（WebSocket） | ブラウザ ⇄ 手元の PC ⇄ Fish Audio |
 
 料金は各社に直接かかります。どちらも、黙っている間を含めて、つないでいる時間に課金されます。タブを閉じたときと、10 分間会話がないとき（作業中は 30 分）は、自動で通話を終えます。
 

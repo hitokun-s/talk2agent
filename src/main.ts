@@ -8,10 +8,12 @@ import { Hub } from './hub.js';
 import { mcpServer } from './mcp.js';
 import { TalkServer } from './server.js';
 import { fishLive } from './voices/fish-live.js';
-import { gptLive } from './voices/gpt-live.js';
+import { gptLive, gptLiveDirect } from './voices/gpt-live.js';
 import type { Voice } from './voices/types.js';
 
 const voicesOf = (c: Config): Voice[] => [gptLive(c), fishLive(c)]; // Add a voice here.
+/** Where there is no browser. The first that can be used is the default, as on the page. */
+const directOf = (c: Config): Voice[] => [gptLiveDirect(c), fishLive(c)];
 
 let server: TalkServer | undefined;
 let config: Config;
@@ -44,9 +46,9 @@ function configure(file?: string): string | null {
 
 let discord: DiscordFront | undefined;
 
-/** Discord has no browser, so only a voice whose audio passes through this program can be used there. */
+/** Discord has no browser, so a voice is used there in the form whose audio passes through this program. */
 function voiceForDiscord(): Voice | string {
-  const through = voices.filter((v) => v.transport === 'pcm');
+  const through = directOf(config);
   const usable = through.filter((v) => !v.unavailable());
   return (
     usable.find((v) => v.id === config.defaultVoice) ??

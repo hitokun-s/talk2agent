@@ -12,7 +12,7 @@
 |---|---|---|
 | Model | `gpt-live-1.1` | `live-3`, plus a small LLM that writes the words |
 | Keys | OpenAI | OpenAI + Fish Audio |
-| Audio path | browser ⇄ OpenAI (WebRTC) | browser ⇄ your machine ⇄ Fish Audio |
+| Audio path | browser ⇄ OpenAI (WebRTC). Through Discord: your machine ⇄ OpenAI (WebSocket) | browser ⇄ your machine ⇄ Fish Audio |
 
 You pay the providers directly; see [OpenAI](https://developers.openai.com/api/docs/pricing) and [Fish Audio](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits) for prices. Both charge for connected time, including silence. talk2agent hangs up when you close the tab, and after 10 minutes of silence (30 while the agent is working).
 
