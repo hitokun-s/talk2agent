@@ -12,6 +12,22 @@ export interface Task {
    * Nothing older: the agent remembers its own side of the conversation.
    */
   conversation: Line[];
+  /** What the fast front already told the user about it, when it had answered before the agent took the task. */
+  front?: string;
+}
+
+/** What the fast front is asked: see `front.ts`. Resolves with what to say, or with nothing. */
+export type FrontDesk = (
+  request: { lines: Line[]; language: string },
+  signal: AbortSignal,
+) => Promise<{ text?: string; why?: string; calls: number }>;
+
+/** How a reply ended. */
+export interface Replied {
+  /** False when nobody is on the line; the user then hears it on coming back. */
+  heard: boolean;
+  /** The reply was not spoken, because the fast front had answered meanwhile with this. */
+  held?: string;
 }
 
 /** Why a wait ended without a task. */
@@ -45,6 +61,8 @@ const TASK_LINES = 12;
 const TASK_LINE_CHARS = 600;
 /** The agent is between two calls for a moment; do not report it as gone right away. */
 const AWAY_AFTER_MS = 5000;
+/** What the fast front sees of the conversation. */
+const FRONT_LINES = 8;
 
 /** Where a call comes from, when it is not the page. */
 export interface Front {
@@ -90,6 +108,13 @@ export class Hub {
   private readonly undelivered: string[] = [];
   private typed = 0;
   private serial = 0;
+  /** Looks things up while the agent works, if the project set one up. */
+  frontDesk?: FrontDesk;
+  /** The front's run for each task that is not answered yet, and what came of it. */
+  private readonly fronts = new Map<string, { abort: AbortController; answer?: string; told?: boolean }>();
+  /** Answers of the front that the agent has not seen yet. */
+  private readonly frontNews: { task_id: string; said: string }[] = [];
+  private language = 'en';
 
   private awayTimer?: NodeJS.Timeout;
   private state: AgentState = 'away';
@@ -319,6 +344,7 @@ export class Hub {
     }
     this.session = session;
     this.front = front;
+    this.language = options.language;
     this.lastActivity = Date.now();
     onReady();
     return session.answer;
@@ -395,6 +421,7 @@ export class Hub {
     this.serial++;
     this.queue.push(task);
     this.report(task, 'sent');
+    this.askFront(task);
     if (this.waiter) this.waiter(this.take()!);
     else if (this.state === 'away') {
       this.session?.speak(
@@ -446,10 +473,84 @@ export class Hub {
     else this.session?.note(text, id);
   }
 
+  /**
+   * Hands the request to the fast front as well, without waiting for it. Whoever answers first is
+   * heard; the agent is told what the front said, and decides whether that was all.
+   */
+  private askFront(task: Task) {
+    const desk = this.frontDesk;
+    if (!desk) return;
+    const run = { abort: new AbortController() } as { abort: AbortController; answer?: string; told?: boolean };
+    this.fronts.set(task.id, run);
+    const asked = Date.now();
+    const lines = this.lines.slice(-FRONT_LINES).map((l) => ({ ...l }));
+    if (task.source === 'typed' && task.request) lines.push({ role: 'user', text: task.request });
+    desk({ lines, language: this.language }, run.abort.signal)
+      .then((outcome) => {
+        // The agent was faster, or the task is gone.
+        if (this.fronts.get(task.id) !== run || run.abort.signal.aborted) return;
+        const ms = Date.now() - asked;
+        if (!outcome.text) {
+          this.fronts.delete(task.id);
+          return log('front.passed', { id: task.id, ms, why: outcome.why, calls: outcome.calls });
+        }
+        log('front.answered', { id: task.id, ms, calls: outcome.calls, chars: outcome.text.length });
+        run.answer = outcome.text;
+        // Still waiting for the agent: it sees the answer with the task. Else it is told at its next step.
+        if (this.queue.includes(task)) {
+          task.front = outcome.text;
+          run.told = true;
+        } else this.frontNews.push({ task_id: task.id, said: outcome.text });
+        this.say(task.id, outcome.text);
+      })
+      .catch((e) => {
+        if (this.fronts.get(task.id) === run) this.fronts.delete(task.id);
+        if (!run.abort.signal.aborted) log('front.failed', { id: task.id, message: (e as Error).message });
+      });
+  }
+
+  /** What the front said about tasks the agent is working on. Taking them tells the agent. */
+  drainFront(): { task_id: string; said: string }[] {
+    const news = this.frontNews.splice(0);
+    for (const n of news) {
+      const run = this.fronts.get(n.task_id);
+      if (run) run.told = true;
+    }
+    return news;
+  }
+
+  private say(id: string | undefined, text: string, details?: string): boolean {
+    this.emit({ type: 'result', text, ...(details ? { details } : {}) });
+    if (this.session) {
+      if (this.session.speakAnswer) this.session.speakAnswer(text);
+      else this.session.speak(text, id);
+      return true;
+    }
+    this.undelivered.push(text);
+    return false;
+  }
+
   /** Returns false when nobody is on the line; the user then hears it on coming back. */
   reply(id: string | undefined, text: string, details?: string): boolean {
+    return this.answer(id, text, details).heard;
+  }
+
+  /**
+   * The agent's answer to a task. `silent` closes the task without a word, for when the fast front
+   * had said it all. An answer that crossed with the front's is held back, and the agent is told
+   * what the front said: two answers to one question are one too many.
+   */
+  answer(id: string | undefined, text: string, details?: string, silent = false): Replied {
     this.lastActivity = Date.now();
     const task = id ? this.open.get(id) : undefined;
+    const run = task ? this.fronts.get(task.id) : undefined;
+    if (task) {
+      this.fronts.delete(task.id);
+      run?.abort.abort();
+      const at = this.frontNews.findIndex((n) => n.task_id === task.id);
+      if (at >= 0) this.frontNews.splice(at, 1);
+    }
+    const held = run?.answer !== undefined && !run.told && !silent ? run.answer : undefined;
     if (task) {
       this.open.delete(task.id);
       this.report(task, 'done');
@@ -464,18 +565,16 @@ export class Hub {
           queued_ms: (timing.taken ?? now) - timing.asked,
           work_ms: now - (timing.taken ?? now),
           chars: text.length,
+          ...(run?.answer !== undefined
+            ? { front: held !== undefined ? 'held' : silent ? 'silent' : 'corrected' }
+            : {}),
         });
       }
     }
-    this.emit({ type: 'result', text, ...(details ? { details } : {}) });
     this.updateAgent();
-    if (this.session) {
-      if (this.session.speakAnswer) this.session.speakAnswer(text);
-      else this.session.speak(text, id);
-      return true;
-    }
-    this.undelivered.push(text);
-    return false;
+    if (held !== undefined) return { heard: !!this.session, held };
+    if (silent) return { heard: !!this.session };
+    return { heard: this.say(id, text, details) };
   }
 
   close() {

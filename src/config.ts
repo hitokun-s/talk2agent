@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { type Pace, toPace } from './prompt.js';
 
 /** Everything is optional: a missing key only makes the voices that need it unavailable. */
@@ -23,6 +24,10 @@ export interface Config {
   pace: Pace;
   port: number;
   openBrowser: boolean;
+  /** The file that lists what the fast front may look things up with. Without it there is no front. */
+  front?: string;
+  /** Where the front's servers are started: the project the agent works in. */
+  projectDir: string;
   /** Hang up after this much silence, so that a forgotten tab stops costing money. */
   idleMinutes: number;
 }
@@ -73,8 +78,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile?: strin
     pace: toPace(get('T2A_PACE')),
     port: number(get('T2A_PORT'), 8890),
     openBrowser: get('T2A_OPEN_BROWSER') !== '0',
+    front: frontFile(get('T2A_FRONT'), env),
+    projectDir: projectDir(env),
     idleMinutes: number(get('T2A_IDLE_MINUTES'), 10),
   };
+}
+
+function projectDir(env: NodeJS.ProcessEnv): string {
+  return value(env.CLAUDE_PROJECT_DIR) ?? process.cwd();
+}
+
+/** `T2A_FRONT`, or the file a project keeps for it. `0` turns the front off. */
+function frontFile(set: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
+  if (set === '0') return undefined;
+  const root = projectDir(env);
+  if (set) return resolve(root, set);
+  const kept = resolve(root, '.claude/t2a-front.json');
+  return existsSync(kept) ? kept : undefined;
 }
 
 /** The language of the machine, as far as its locale tells. */

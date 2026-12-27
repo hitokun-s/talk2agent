@@ -2992,7 +2992,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve2.call(this, root, ref);
+      let _sch = resolve4.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
         const { schemaId } = this.opts;
@@ -3019,7 +3019,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve2(root, ref) {
+    function resolve4(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3883,7 +3883,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve2(baseURI, relativeURI, options) {
+    function resolve4(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -4274,7 +4274,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve: resolve2,
+      resolve: resolve4,
       resolveComponent,
       equal,
       serialize,
@@ -7260,6 +7260,560 @@ var require_dist = __commonJS({
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.default = formatsPlugin;
+  }
+});
+
+// node_modules/isexe/windows.js
+var require_windows = __commonJS({
+  "node_modules/isexe/windows.js"(exports, module) {
+    module.exports = isexe;
+    isexe.sync = sync;
+    var fs = __require("fs");
+    function checkPathExt(path, options) {
+      var pathext = options.pathExt !== void 0 ? options.pathExt : process.env.PATHEXT;
+      if (!pathext) {
+        return true;
+      }
+      pathext = pathext.split(";");
+      if (pathext.indexOf("") !== -1) {
+        return true;
+      }
+      for (var i = 0; i < pathext.length; i++) {
+        var p = pathext[i].toLowerCase();
+        if (p && path.substr(-p.length).toLowerCase() === p) {
+          return true;
+        }
+      }
+      return false;
+    }
+    function checkStat(stat, path, options) {
+      if (!stat.isSymbolicLink() && !stat.isFile()) {
+        return false;
+      }
+      return checkPathExt(path, options);
+    }
+    function isexe(path, options, cb) {
+      fs.stat(path, function(er, stat) {
+        cb(er, er ? false : checkStat(stat, path, options));
+      });
+    }
+    function sync(path, options) {
+      return checkStat(fs.statSync(path), path, options);
+    }
+  }
+});
+
+// node_modules/isexe/mode.js
+var require_mode = __commonJS({
+  "node_modules/isexe/mode.js"(exports, module) {
+    module.exports = isexe;
+    isexe.sync = sync;
+    var fs = __require("fs");
+    function isexe(path, options, cb) {
+      fs.stat(path, function(er, stat) {
+        cb(er, er ? false : checkStat(stat, options));
+      });
+    }
+    function sync(path, options) {
+      return checkStat(fs.statSync(path), options);
+    }
+    function checkStat(stat, options) {
+      return stat.isFile() && checkMode(stat, options);
+    }
+    function checkMode(stat, options) {
+      var mod = stat.mode;
+      var uid = stat.uid;
+      var gid = stat.gid;
+      var myUid = options.uid !== void 0 ? options.uid : process.getuid && process.getuid();
+      var myGid = options.gid !== void 0 ? options.gid : process.getgid && process.getgid();
+      var u = parseInt("100", 8);
+      var g = parseInt("010", 8);
+      var o = parseInt("001", 8);
+      var ug = u | g;
+      var ret = mod & o || mod & g && gid === myGid || mod & u && uid === myUid || mod & ug && myUid === 0;
+      return ret;
+    }
+  }
+});
+
+// node_modules/isexe/index.js
+var require_isexe = __commonJS({
+  "node_modules/isexe/index.js"(exports, module) {
+    var fs = __require("fs");
+    var core;
+    if (process.platform === "win32" || global.TESTING_WINDOWS) {
+      core = require_windows();
+    } else {
+      core = require_mode();
+    }
+    module.exports = isexe;
+    isexe.sync = sync;
+    function isexe(path, options, cb) {
+      if (typeof options === "function") {
+        cb = options;
+        options = {};
+      }
+      if (!cb) {
+        if (typeof Promise !== "function") {
+          throw new TypeError("callback not provided");
+        }
+        return new Promise(function(resolve4, reject) {
+          isexe(path, options || {}, function(er, is) {
+            if (er) {
+              reject(er);
+            } else {
+              resolve4(is);
+            }
+          });
+        });
+      }
+      core(path, options || {}, function(er, is) {
+        if (er) {
+          if (er.code === "EACCES" || options && options.ignoreErrors) {
+            er = null;
+            is = false;
+          }
+        }
+        cb(er, is);
+      });
+    }
+    function sync(path, options) {
+      try {
+        return core.sync(path, options || {});
+      } catch (er) {
+        if (options && options.ignoreErrors || er.code === "EACCES") {
+          return false;
+        } else {
+          throw er;
+        }
+      }
+    }
+  }
+});
+
+// node_modules/which/which.js
+var require_which = __commonJS({
+  "node_modules/which/which.js"(exports, module) {
+    var isWindows = process.platform === "win32" || process.env.OSTYPE === "cygwin" || process.env.OSTYPE === "msys";
+    var path = __require("path");
+    var COLON = isWindows ? ";" : ":";
+    var isexe = require_isexe();
+    var getNotFoundError = (cmd) => Object.assign(new Error(`not found: ${cmd}`), { code: "ENOENT" });
+    var getPathInfo = (cmd, opt) => {
+      const colon = opt.colon || COLON;
+      const pathEnv = cmd.match(/\//) || isWindows && cmd.match(/\\/) ? [""] : [
+        // windows always checks the cwd first
+        ...isWindows ? [process.cwd()] : [],
+        ...(opt.path || process.env.PATH || /* istanbul ignore next: very unusual */
+        "").split(colon)
+      ];
+      const pathExtExe = isWindows ? opt.pathExt || process.env.PATHEXT || ".EXE;.CMD;.BAT;.COM" : "";
+      const pathExt = isWindows ? pathExtExe.split(colon) : [""];
+      if (isWindows) {
+        if (cmd.indexOf(".") !== -1 && pathExt[0] !== "")
+          pathExt.unshift("");
+      }
+      return {
+        pathEnv,
+        pathExt,
+        pathExtExe
+      };
+    };
+    var which = (cmd, opt, cb) => {
+      if (typeof opt === "function") {
+        cb = opt;
+        opt = {};
+      }
+      if (!opt)
+        opt = {};
+      const { pathEnv, pathExt, pathExtExe } = getPathInfo(cmd, opt);
+      const found = [];
+      const step = (i) => new Promise((resolve4, reject) => {
+        if (i === pathEnv.length)
+          return opt.all && found.length ? resolve4(found) : reject(getNotFoundError(cmd));
+        const ppRaw = pathEnv[i];
+        const pathPart = /^".*"$/.test(ppRaw) ? ppRaw.slice(1, -1) : ppRaw;
+        const pCmd = path.join(pathPart, cmd);
+        const p = !pathPart && /^\.[\\\/]/.test(cmd) ? cmd.slice(0, 2) + pCmd : pCmd;
+        resolve4(subStep(p, i, 0));
+      });
+      const subStep = (p, i, ii) => new Promise((resolve4, reject) => {
+        if (ii === pathExt.length)
+          return resolve4(step(i + 1));
+        const ext = pathExt[ii];
+        isexe(p + ext, { pathExt: pathExtExe }, (er, is) => {
+          if (!er && is) {
+            if (opt.all)
+              found.push(p + ext);
+            else
+              return resolve4(p + ext);
+          }
+          return resolve4(subStep(p, i, ii + 1));
+        });
+      });
+      return cb ? step(0).then((res) => cb(null, res), cb) : step(0);
+    };
+    var whichSync = (cmd, opt) => {
+      opt = opt || {};
+      const { pathEnv, pathExt, pathExtExe } = getPathInfo(cmd, opt);
+      const found = [];
+      for (let i = 0; i < pathEnv.length; i++) {
+        const ppRaw = pathEnv[i];
+        const pathPart = /^".*"$/.test(ppRaw) ? ppRaw.slice(1, -1) : ppRaw;
+        const pCmd = path.join(pathPart, cmd);
+        const p = !pathPart && /^\.[\\\/]/.test(cmd) ? cmd.slice(0, 2) + pCmd : pCmd;
+        for (let j = 0; j < pathExt.length; j++) {
+          const cur = p + pathExt[j];
+          try {
+            const is = isexe.sync(cur, { pathExt: pathExtExe });
+            if (is) {
+              if (opt.all)
+                found.push(cur);
+              else
+                return cur;
+            }
+          } catch (ex) {
+          }
+        }
+      }
+      if (opt.all && found.length)
+        return found;
+      if (opt.nothrow)
+        return null;
+      throw getNotFoundError(cmd);
+    };
+    module.exports = which;
+    which.sync = whichSync;
+  }
+});
+
+// node_modules/path-key/index.js
+var require_path_key = __commonJS({
+  "node_modules/path-key/index.js"(exports, module) {
+    "use strict";
+    var pathKey = (options = {}) => {
+      const environment = options.env || process.env;
+      const platform = options.platform || process.platform;
+      if (platform !== "win32") {
+        return "PATH";
+      }
+      return Object.keys(environment).reverse().find((key) => key.toUpperCase() === "PATH") || "Path";
+    };
+    module.exports = pathKey;
+    module.exports.default = pathKey;
+  }
+});
+
+// node_modules/cross-spawn/lib/util/resolveCommand.js
+var require_resolveCommand = __commonJS({
+  "node_modules/cross-spawn/lib/util/resolveCommand.js"(exports, module) {
+    "use strict";
+    var path = __require("path");
+    var which = require_which();
+    var getPathKey = require_path_key();
+    function getPathExt(env) {
+      const key = Object.keys(env).find((name) => name.toUpperCase() === "PATHEXT");
+      return key ? env[key] : void 0;
+    }
+    function resolveCommandAttempt(parsed, withoutPathExt) {
+      const env = parsed.options.env || process.env;
+      const cwd = process.cwd();
+      const hasCustomCwd = parsed.options.cwd != null;
+      const shouldSwitchCwd = hasCustomCwd && process.chdir !== void 0 && !process.chdir.disabled;
+      if (shouldSwitchCwd) {
+        try {
+          process.chdir(parsed.options.cwd);
+        } catch (err) {
+        }
+      }
+      let resolved;
+      try {
+        resolved = which.sync(parsed.command, {
+          path: env[getPathKey({ env })],
+          pathExt: withoutPathExt ? path.delimiter : getPathExt(env)
+        });
+      } catch (e) {
+      } finally {
+        if (shouldSwitchCwd) {
+          process.chdir(cwd);
+        }
+      }
+      if (resolved) {
+        resolved = path.resolve(hasCustomCwd ? parsed.options.cwd : "", resolved);
+      }
+      return resolved;
+    }
+    function resolveCommand(parsed) {
+      return resolveCommandAttempt(parsed) || resolveCommandAttempt(parsed, true);
+    }
+    module.exports = resolveCommand;
+  }
+});
+
+// node_modules/cross-spawn/lib/util/escape.js
+var require_escape = __commonJS({
+  "node_modules/cross-spawn/lib/util/escape.js"(exports, module) {
+    "use strict";
+    var metaCharsRegExp = /([()\][!^"`<>&|;, *?])/g;
+    var lineBreakRegExp = /[\r\n]/;
+    function assertNoLineBreaks(arg) {
+      if (lineBreakRegExp.test(arg)) {
+        throw new TypeError("The command and its arguments cannot contain line breaks when executed through cmd.exe");
+      }
+    }
+    function escapePercent(arg) {
+      return arg.replace(/%/g, "%%cd:~,%");
+    }
+    function quoteArgument(arg, escapedQuote) {
+      let quoted = '"';
+      let backslashes = 0;
+      for (const char of arg) {
+        if (char === "\\") {
+          backslashes += 1;
+          continue;
+        }
+        if (char === '"') {
+          quoted += "\\".repeat(backslashes * 2) + escapedQuote;
+        } else {
+          quoted += "\\".repeat(backslashes) + char;
+        }
+        backslashes = 0;
+      }
+      return `${quoted}${"\\".repeat(backslashes * 2)}"`;
+    }
+    function escapeCommand(arg) {
+      assertNoLineBreaks(arg);
+      return `"${escapePercent(arg)}"`;
+    }
+    function escapeArgument(arg) {
+      arg = `${arg}`;
+      assertNoLineBreaks(arg);
+      arg = quoteArgument(arg, '\\"');
+      arg = escapePercent(arg.replace(metaCharsRegExp, "^$1"));
+      return arg;
+    }
+    function escapeBatchCommand(arg) {
+      assertNoLineBreaks(arg);
+      return `"${escapePercent(arg)}"`;
+    }
+    function escapeBatchArgument(arg) {
+      arg = `${arg}`;
+      assertNoLineBreaks(arg);
+      return escapePercent(quoteArgument(arg, '""'));
+    }
+    module.exports.command = escapeCommand;
+    module.exports.argument = escapeArgument;
+    module.exports.batchCommand = escapeBatchCommand;
+    module.exports.batchArgument = escapeBatchArgument;
+  }
+});
+
+// node_modules/shebang-regex/index.js
+var require_shebang_regex = __commonJS({
+  "node_modules/shebang-regex/index.js"(exports, module) {
+    "use strict";
+    module.exports = /^#!(.*)/;
+  }
+});
+
+// node_modules/shebang-command/index.js
+var require_shebang_command = __commonJS({
+  "node_modules/shebang-command/index.js"(exports, module) {
+    "use strict";
+    var shebangRegex = require_shebang_regex();
+    module.exports = (string4 = "") => {
+      const match = string4.match(shebangRegex);
+      if (!match) {
+        return null;
+      }
+      const [path, argument] = match[0].replace(/#! ?/, "").split(" ");
+      const binary = path.split("/").pop();
+      if (binary === "env") {
+        return argument;
+      }
+      return argument ? `${binary} ${argument}` : binary;
+    };
+  }
+});
+
+// node_modules/cross-spawn/lib/util/readShebang.js
+var require_readShebang = __commonJS({
+  "node_modules/cross-spawn/lib/util/readShebang.js"(exports, module) {
+    "use strict";
+    var fs = __require("fs");
+    var shebangCommand = require_shebang_command();
+    function readShebang(command) {
+      const size = 150;
+      const buffer = Buffer.alloc(size);
+      let fd;
+      try {
+        fd = fs.openSync(command, "r");
+        fs.readSync(fd, buffer, 0, size, 0);
+      } catch (e) {
+      } finally {
+        if (fd !== void 0) {
+          try {
+            fs.closeSync(fd);
+          } catch (e) {
+          }
+        }
+      }
+      return shebangCommand(buffer.toString());
+    }
+    module.exports = readShebang;
+  }
+});
+
+// node_modules/cross-spawn/lib/parse.js
+var require_parse = __commonJS({
+  "node_modules/cross-spawn/lib/parse.js"(exports, module) {
+    "use strict";
+    var path = __require("path");
+    var resolveCommand = require_resolveCommand();
+    var escape2 = require_escape();
+    var readShebang = require_readShebang();
+    var isWin = process.platform === "win32";
+    var isExecutableRegExp = /\.(?:com|exe)$/i;
+    var isBatchFileRegExp = /\.(?:bat|cmd)$/i;
+    var trailingDotsAndSpacesRegExp = /[.\s]+$/;
+    function detectShebang(parsed) {
+      parsed.file = resolveCommand(parsed);
+      const shebang = parsed.file && readShebang(parsed.file);
+      if (shebang) {
+        parsed.args.unshift(parsed.file);
+        parsed.command = shebang;
+        return resolveCommand(parsed);
+      }
+      return parsed.file;
+    }
+    function isBatchFile(parsed, commandFile) {
+      if (commandFile) {
+        return isBatchFileRegExp.test(commandFile.replace(trailingDotsAndSpacesRegExp, ""));
+      }
+      const command = parsed.command.replace(trailingDotsAndSpacesRegExp, "");
+      const file2 = command !== parsed.command ? resolveCommand(Object.assign({}, parsed, { command })) : null;
+      return isBatchFileRegExp.test(file2 || command);
+    }
+    function parseNonShell(parsed) {
+      if (!isWin) {
+        return parsed;
+      }
+      parsed.command = parsed.command.replace(/"/g, "");
+      const commandFile = detectShebang(parsed);
+      const needsShell = !isExecutableRegExp.test(commandFile);
+      if (parsed.options.forceShell || needsShell) {
+        parsed.command = path.normalize(parsed.command);
+        if (isBatchFile(parsed, commandFile)) {
+          parsed.command = escape2.batchCommand(commandFile ? path.normalize(commandFile) : parsed.command);
+          parsed.args = parsed.args.map((arg) => escape2.batchArgument(arg));
+        } else {
+          parsed.command = escape2.command(parsed.command);
+          parsed.args = parsed.args.map((arg) => escape2.argument(arg));
+        }
+        const shellCommand = [parsed.command].concat(parsed.args).join(" ");
+        parsed.args = ["/d", "/e:on", "/v:off", "/s", "/c", `"${shellCommand}"`];
+        parsed.command = process.env.comspec || "cmd.exe";
+        parsed.options.windowsVerbatimArguments = true;
+      }
+      return parsed;
+    }
+    function parse3(command, args, options) {
+      if (args && !Array.isArray(args)) {
+        options = args;
+        args = null;
+      }
+      args = args ? args.slice(0) : [];
+      options = Object.assign({}, options);
+      const parsed = {
+        command,
+        args,
+        options,
+        file: void 0,
+        original: {
+          command,
+          args
+        }
+      };
+      return options.shell ? parsed : parseNonShell(parsed);
+    }
+    module.exports = parse3;
+  }
+});
+
+// node_modules/cross-spawn/lib/enoent.js
+var require_enoent = __commonJS({
+  "node_modules/cross-spawn/lib/enoent.js"(exports, module) {
+    "use strict";
+    var isWin = process.platform === "win32";
+    function notFoundError(original, syscall) {
+      return Object.assign(new Error(`${syscall} ${original.command} ENOENT`), {
+        code: "ENOENT",
+        errno: "ENOENT",
+        syscall: `${syscall} ${original.command}`,
+        path: original.command,
+        spawnargs: original.args
+      });
+    }
+    function hookChildProcess(cp, parsed) {
+      if (!isWin) {
+        return;
+      }
+      const originalEmit = cp.emit;
+      cp.emit = function(name, arg1) {
+        if (name === "exit") {
+          const err = verifyENOENT(arg1, parsed);
+          if (err) {
+            return originalEmit.call(cp, "error", err);
+          }
+        }
+        return originalEmit.apply(cp, arguments);
+      };
+    }
+    function verifyENOENT(status, parsed) {
+      if (isWin && status === 1 && !parsed.file) {
+        return notFoundError(parsed.original, "spawn");
+      }
+      return null;
+    }
+    function verifyENOENTSync(status, parsed) {
+      if (isWin && status === 1 && !parsed.file) {
+        return notFoundError(parsed.original, "spawnSync");
+      }
+      return null;
+    }
+    module.exports = {
+      hookChildProcess,
+      verifyENOENT,
+      verifyENOENTSync,
+      notFoundError
+    };
+  }
+});
+
+// node_modules/cross-spawn/index.js
+var require_cross_spawn = __commonJS({
+  "node_modules/cross-spawn/index.js"(exports, module) {
+    "use strict";
+    var cp = __require("child_process");
+    var parse3 = require_parse();
+    var enoent = require_enoent();
+    function spawn3(command, args, options) {
+      const parsed = parse3(command, args, options);
+      const spawned = cp.spawn(parsed.command, parsed.args, parsed.options);
+      enoent.hookChildProcess(spawned, parsed);
+      return spawned;
+    }
+    function spawnSync(command, args, options) {
+      const parsed = parse3(command, args, options);
+      const result2 = cp.spawnSync(parsed.command, parsed.args, parsed.options);
+      result2.error = result2.error || enoent.verifyENOENTSync(result2.status, parsed);
+      return result2;
+    }
+    module.exports = spawn3;
+    module.exports.spawn = spawn3;
+    module.exports.sync = spawnSync;
+    module.exports._parse = parse3;
+    module.exports._enoent = enoent;
   }
 });
 
@@ -17855,7 +18409,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve2) {
+function isRecursive(inst, stack, resolve4) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -17865,7 +18419,7 @@ function isRecursive(inst, stack, resolve2) {
   let result2 = NONE;
   const check2 = (child) => {
     if (result2 !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve2);
+      const answer = isRecursive(child, stack, resolve4);
       if (answer > result2)
         result2 = answer;
     }
@@ -17876,7 +18430,7 @@ function isRecursive(inst, stack, resolve2) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve4) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -17940,7 +18494,7 @@ function isRecursive(inst, stack, resolve2) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve4 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -34129,12 +34683,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve2) => {
+    return new Promise((resolve4) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve2();
+        resolve4();
       } else {
-        this._stdout.once("drain", resolve2);
+        this._stdout.once("drain", resolve4);
       }
     });
   }
@@ -34228,7 +34782,8 @@ function isWsl() {
 }
 
 // src/config.ts
-import { readFileSync as readFileSync2 } from "node:fs";
+import { existsSync, readFileSync as readFileSync2 } from "node:fs";
+import { resolve } from "node:path";
 
 // src/prompt.ts
 var names = new Intl.DisplayNames(["en"], { type: "language" });
@@ -34335,8 +34890,20 @@ function loadConfig(env = process.env, envFile2) {
     pace: toPace(get("T2A_PACE")),
     port: number4(get("T2A_PORT"), 8890),
     openBrowser: get("T2A_OPEN_BROWSER") !== "0",
+    front: frontFile(get("T2A_FRONT"), env),
+    projectDir: projectDir(env),
     idleMinutes: number4(get("T2A_IDLE_MINUTES"), 10)
   };
+}
+function projectDir(env) {
+  return value(env.CLAUDE_PROJECT_DIR) ?? process.cwd();
+}
+function frontFile(set2, env) {
+  if (set2 === "0") return void 0;
+  const root = projectDir(env);
+  if (set2) return resolve(root, set2);
+  const kept = resolve(root, ".claude/t2a-front.json");
+  return existsSync(kept) ? kept : void 0;
 }
 function systemLanguage(env) {
   const locale = env.LC_ALL || env.LC_MESSAGES || env.LANG || "";
@@ -34797,8 +35364,8 @@ var Port = class {
     };
   }
   async login(content) {
-    const { Client, GatewayIntentBits: I, Partials, Events } = this.lib;
-    const client = new Client({
+    const { Client: Client2, GatewayIntentBits: I, Partials, Events } = this.lib;
+    const client = new Client2({
       intents: [
         I.Guilds,
         I.GuildVoiceStates,
@@ -34810,7 +35377,7 @@ var Port = class {
       partials: [Partials.Channel]
     });
     try {
-      await new Promise((resolve2, reject) => {
+      await new Promise((resolve4, reject) => {
         const timer = setTimeout(() => reject(new Error("Discord did not answer in time")), READY_TIMEOUT_MS);
         const fail = (e) => {
           clearTimeout(timer);
@@ -34818,7 +35385,7 @@ var Port = class {
         };
         client.once(Events.ClientReady, () => {
           clearTimeout(timer);
-          resolve2();
+          resolve4();
         });
         client.once(Events.Error, fail);
         client.once(Events.ShardError, fail);
@@ -35011,435 +35578,9 @@ async function opusDecoder() {
   }
 }
 
-// src/hub.ts
-var RESUME_LINES = 6;
-var RESUME_WITHIN_MS = 2 * 6e4;
-var MAX_LINES = 400;
-var SAME_LINE_MS = 2e3;
-var TASK_LINES = 12;
-var TASK_LINE_CHARS = 600;
-var AWAY_AFTER_MS = 5e3;
-var Hub = class {
-  constructor(idleMs) {
-    this.idleMs = idleMs;
-    this.idleTimer = setInterval(() => this.checkIdle(), 1e4);
-    this.idleTimer.unref();
-  }
-  idleMs;
-  onEvent = () => {
-  };
-  onAudio = () => {
-  };
-  listeners = /* @__PURE__ */ new Set();
-  session;
-  /** Who started the current call, unless it was the page. */
-  front;
-  /**
-   * Set while somewhere other than the terminal can answer a permission prompt with a button
-   * (Discord). The user chose that for when they are away from the terminal.
-   */
-  approver = false;
-  approvals = /* @__PURE__ */ new Map();
-  approvalIds = 0;
-  /** The permission question the voice is putting to the user, and how to take it back. */
-  asking;
-  /** Counts conversations, so that a late event from an old one is ignored. */
-  epoch = 0;
-  lines = [];
-  /** The line each speaker is on, and when they last added to it. */
-  speaking = {};
-  lineIds = 0;
-  handedOver = 0;
-  queue = [];
-  open = /* @__PURE__ */ new Map();
-  /** When each task arrived and was picked up, to log how long the user waited. */
-  timing = /* @__PURE__ */ new Map();
-  waiter;
-  undelivered = [];
-  typed = 0;
-  serial = 0;
-  awayTimer;
-  state = "away";
-  lastActivity = Date.now();
-  idleTimer;
-  /** For a second front end: the page keeps `onEvent`. Returns how to stop listening. */
-  listen(listener) {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-  emit(e) {
-    this.onEvent(e);
-    for (const listener of this.listeners) listener(e);
-  }
-  // Only a counter crosses the browser boundary. Speech stays in the usual task flow.
-  get backlog() {
-    return { queued: this.queue.length, revision: this.serial };
-  }
-  permissionNotice() {
-    if (!this.session) return;
-    this.emit({ type: "permission" });
-    this.session.speak(
-      "Tell the user in their language that Claude Code needs permission. They must review the prompt in Claude Code. A spoken answer cannot grant permission."
-    );
-  }
-  /** Whether the current call came from somewhere other than the page, which then must not end it. */
-  get elsewhere() {
-    return !!this.session && !!this.front;
-  }
-  /** Whether the user can answer a permission prompt from where they are, without the terminal. */
-  get approves() {
-    return this.approver || !!this.session && !!this.front?.approves;
-  }
-  /**
-   * Puts a permission prompt of Claude Code to the user where they are: as buttons, and by voice
-   * in a call that allows it. Resolves with their answer, or with undefined when none came (then
-   * the prompt in the terminal decides). From the page, the user is only told to look there.
-   */
-  askPermission(text, timeoutMs, signal) {
-    if (!this.approves) {
-      this.permissionNotice();
-      return Promise.resolve(void 0);
-    }
-    if (signal?.aborted) return Promise.resolve(void 0);
-    const id = `approval_${++this.approvalIds}`;
-    this.lastActivity = Date.now();
-    return new Promise((resolve2) => {
-      const settle2 = (allow) => {
-        if (!this.approvals.delete(id)) return;
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", expire);
-        const state = allow === void 0 ? "expired" : allow ? "allowed" : "denied";
-        log("approval", { id, state });
-        this.emit({ type: "approval", id, text, state });
-        if (this.asking?.id === id) {
-          this.asking.cancel?.();
-          this.asking = void 0;
-        }
-        resolve2(allow);
-        this.askByVoice();
-      };
-      const expire = () => settle2(void 0);
-      const timer = setTimeout(expire, timeoutMs);
-      timer.unref();
-      signal?.addEventListener("abort", expire, { once: true });
-      this.approvals.set(id, { text, settle: settle2 });
-      this.emit({ type: "approval", id, text, state: "asked" });
-      this.askByVoice();
-    });
-  }
-  /** A button or a typed word. Without an id, it answers the oldest open question. */
-  answerPermission(allow, id) {
-    const entry = id ? this.approvals.get(id) : this.approvals.values().next().value;
-    if (!entry) return false;
-    this.lastActivity = Date.now();
-    entry.settle(allow);
-    return true;
-  }
-  get approvalsOpen() {
-    return this.approvals.size;
-  }
-  /** One question at a time: a yes must not be taken for the wrong one. */
-  askByVoice() {
-    const session = this.session;
-    if (this.asking || !session || !this.front?.approves) return;
-    const next = this.approvals.entries().next().value;
-    if (!next) return;
-    const [id, { text, settle: settle2 }] = next;
-    this.asking = { id };
-    if (session.permission) this.asking.cancel = session.permission(text, (allow) => settle2(allow));
-    else {
-      session.speak(
-        `Claude Code is waiting for permission to do this: ${text}
-Tell the user in their language, and that they can allow or deny it with the buttons in the chat.`
-      );
-    }
-  }
-  // Keep a Stop/PostToolBatch hook in the interrupted turn from consuming the
-  // request meant for its replacement. A failed or disconnected UI cannot lock it up.
-  steerUntil = 0;
-  get steering() {
-    return Date.now() < this.steerUntil;
-  }
-  steer(revision) {
-    if (!this.queue.length || this.serial !== revision || this.steering) return false;
-    this.steerUntil = Date.now() + 5e3;
-    return true;
-  }
-  get connected() {
-    return !!this.session;
-  }
-  /** Whether the agent is inside `next`. */
-  get awaited() {
-    return !!this.waiter;
-  }
-  get agent() {
-    return this.state;
-  }
-  /**
-   * The provider's content filter cut the call while the voice was speaking. The page calls back
-   * by itself. Forget what was being said, so that the next call does not trip on it again, and
-   * have the voice explain what happened.
-   */
-  filtered() {
-    for (let i = this.lines.length - 1; i >= 0 && this.lines[i].role === "assistant"; i--) this.lines.pop();
-    this.handedOver = Math.min(this.handedOver, this.lines.length);
-    this.speaking = {};
-    this.undelivered.push(
-      "The call was cut off because the voice provider's content filter stopped the passage you were reading aloud. Tell the user that in one sentence, say that the text is on the page for them to read, and do not read or quote that passage again. Then ask what they want next."
-    );
-  }
-  /** The user moved the pace setting during a call: tell the voice, without reconnecting. */
-  setPace(pace) {
-    const session = this.session;
-    if (!session) return;
-    if (session.instruct) session.instruct(paceNote(pace));
-    else session.note(paceNote(pace));
-  }
-  // ---- the user's side ----
-  /** Starts a conversation, ending any other. Returns the SDP answer for `webrtc` voices. */
-  async start(voice, options, front) {
-    this.stop("replaced");
-    const epoch = ++this.epoch;
-    const live = (f) => {
-      return (...a) => {
-        if (epoch === this.epoch) f(...a);
-      };
-    };
-    const pending = this.queue.length || this.open.size || this.undelivered.length;
-    const resumes = pending || Date.now() - this.lastActivity < RESUME_WITHIN_MS;
-    const history = resumes ? this.lines.slice(-RESUME_LINES).map((l) => ({ ...l })) : [];
-    let isReady = false;
-    const onReady = () => {
-      if (!this.session || !isReady) return;
-      this.emit({ type: "ready" });
-      this.emit({ type: "agent", state: this.state });
-      for (const text of this.undelivered.splice(0)) this.session.speak(text);
-      this.askByVoice();
-    };
-    let said = { user: 0, assistant: 0 };
-    const events = {
-      ready: live(() => {
-        log("voice.ready");
-        isReady = true;
-        onReady();
-      }),
-      transcript: live((role, delta) => {
-        if (!said[role]) log("voice.first_words", { role });
-        said[role] += delta.length;
-        this.heard(role, delta);
-      }),
-      task: live((id, request) => {
-        log("voice.task", { id });
-        this.add(id, "voice", request);
-      }),
-      usage: live((seconds) => this.emit({ type: "usage", seconds })),
-      error: live((message) => {
-        log("voice.error", { message });
-        this.emit({ type: "error", message });
-      }),
-      flush: live(() => this.emit({ type: "flush" })),
-      audio: live((pcm) => front ? front.audio(pcm) : this.onAudio(pcm)),
-      closed: live((reason2) => {
-        log("voice.closed", { reason: reason2, heard_chars: said.user, said_chars: said.assistant });
-        said = { user: 0, assistant: 0 };
-        if (reason2 === "content") this.filtered();
-        this.hungUp();
-        this.epoch++;
-        this.emit({ type: "ended", reason: reason2 });
-      })
-    };
-    const session = await voice.connect({ ...options, history, approves: !!front?.approves }, events);
-    if (epoch !== this.epoch) {
-      session.close();
-      return void 0;
-    }
-    this.session = session;
-    this.front = front;
-    this.lastActivity = Date.now();
-    onReady();
-    return session.answer;
-  }
-  /** The voice is gone. An open permission question stays, for the buttons, until it times out. */
-  hungUp() {
-    this.session = void 0;
-    this.front = void 0;
-    this.asking = void 0;
-  }
-  stop(reason2 = "closed") {
-    this.epoch++;
-    const session = this.session;
-    this.hungUp();
-    if (!session) return;
-    session.close();
-    this.emit({ type: "ended", reason: reason2 });
-  }
-  audioIn(pcm) {
-    this.session?.audioIn?.(pcm);
-  }
-  /** Typed in the page: for names, paths and links that are no fun to spell out loud. */
-  type(text) {
-    this.session?.note(`The user typed this to the agent, which is handling it: ${text}`);
-    const id = `typed_${++this.typed}`;
-    this.add(id, "typed", text);
-    return id;
-  }
-  heard(role, delta) {
-    this.lastActivity = Date.now();
-    const now = Date.now();
-    let on = this.speaking[role];
-    const at = on ? this.lines.indexOf(on.line) : -1;
-    const same = on && at >= this.handedOver && (at === this.lines.length - 1 || now - on.at < SAME_LINE_MS);
-    if (on && same) {
-      on.line.text += delta;
-      on.at = now;
-    } else {
-      on = { line: { role, text: delta }, id: ++this.lineIds, at: now };
-      this.speaking[role] = on;
-      this.lines.push(on.line);
-    }
-    if (this.lines.length > MAX_LINES) {
-      const cut = this.lines.length - MAX_LINES;
-      this.lines.splice(0, cut);
-      this.handedOver = Math.max(0, this.handedOver - cut);
-    }
-    this.emit({ type: "transcript", role, delta, line: on.id });
-  }
-  add(id, source, request) {
-    this.lastActivity = Date.now();
-    const copy = (lines) => lines.map((l) => ({ ...l, text: l.text.trim() })).filter((l) => l.text).slice(-TASK_LINES).map((l) => l.text.length > TASK_LINE_CHARS ? { ...l, text: `${l.text.slice(0, TASK_LINE_CHARS)}\u2026` } : l);
-    const task = {
-      id,
-      source,
-      ...request ? { request } : {},
-      conversation: copy(this.lines.slice(this.handedOver))
-    };
-    this.handedOver = this.lines.length;
-    this.timing.set(id, { asked: Date.now() });
-    this.serial++;
-    this.queue.push(task);
-    this.report(task, "sent");
-    if (this.waiter) this.waiter(this.take());
-    else if (this.state === "away") {
-      this.session?.speak(
-        "Nobody is listening in the terminal right now. Tell the user to run the talk command of talk2agent there; the request is kept until then.",
-        id
-      );
-    }
-  }
-  // ---- the agent's side ----
-  /** Waits for the user to ask for something. */
-  next(signal) {
-    this.waiter?.("replaced");
-    if (signal.aborted) return Promise.resolve("timeout");
-    const queued = this.take();
-    if (queued) return Promise.resolve(queued);
-    return new Promise((resolve2) => {
-      const done = (outcome) => {
-        signal.removeEventListener("abort", abort);
-        this.waiter = void 0;
-        this.updateAgent();
-        resolve2(outcome);
-      };
-      const abort = () => done("timeout");
-      this.waiter = done;
-      signal.addEventListener("abort", abort, { once: true });
-      this.updateAgent();
-    });
-  }
-  /** Requests that came in while the agent was busy. Taking them makes them the agent's. */
-  drain() {
-    if (this.steering) return [];
-    const tasks = [];
-    for (let t = this.take(); t; t = this.take()) tasks.push(t);
-    return tasks;
-  }
-  /** Taken but not answered yet, oldest first. */
-  unanswered() {
-    return [...this.open.keys()];
-  }
-  progress(id, text, aloud) {
-    this.lastActivity = Date.now();
-    this.emit({ type: "note", text });
-    if (aloud) this.session?.speak(text, id);
-    else this.session?.note(text, id);
-  }
-  /** Returns false when nobody is on the line; the user then hears it on coming back. */
-  reply(id, text, details) {
-    this.lastActivity = Date.now();
-    const task = id ? this.open.get(id) : void 0;
-    if (task) {
-      this.open.delete(task.id);
-      this.report(task, "done");
-      const timing = this.timing.get(task.id);
-      this.timing.delete(task.id);
-      if (timing) {
-        const now = Date.now();
-        log("task.answered", {
-          id: task.id,
-          waited_ms: now - timing.asked,
-          queued_ms: (timing.taken ?? now) - timing.asked,
-          work_ms: now - (timing.taken ?? now),
-          chars: text.length
-        });
-      }
-    }
-    this.emit({ type: "result", text, ...details ? { details } : {} });
-    this.updateAgent();
-    if (this.session) {
-      if (this.session.speakAnswer) this.session.speakAnswer(text);
-      else this.session.speak(text, id);
-      return true;
-    }
-    this.undelivered.push(text);
-    return false;
-  }
-  close() {
-    clearInterval(this.idleTimer);
-    clearTimeout(this.awayTimer);
-    this.release();
-    this.stop();
-  }
-  /** Ends the agent's wait for good: there is nothing left to listen to. */
-  release() {
-    this.steerUntil = 0;
-    this.waiter?.("stopped");
-  }
-  take() {
-    const task = this.queue.shift();
-    if (!task) return null;
-    this.steerUntil = 0;
-    this.serial++;
-    this.open.set(task.id, task);
-    const timing = this.timing.get(task.id);
-    if (timing) timing.taken = Date.now();
-    this.report(task, "taken");
-    this.updateAgent();
-    return task;
-  }
-  report(task, state) {
-    const said = task.conversation.filter((l) => l.role === "user").at(-1)?.text;
-    this.emit({ type: "task", id: task.id, text: task.request ?? said ?? "", state });
-  }
-  updateAgent() {
-    clearTimeout(this.awayTimer);
-    if (this.open.size) return this.setAgent("working");
-    if (this.waiter) return this.setAgent("listening");
-    this.awayTimer = setTimeout(() => this.setAgent("away"), AWAY_AFTER_MS);
-    this.awayTimer.unref();
-  }
-  setAgent(state) {
-    if (state === this.state) return;
-    this.state = state;
-    this.emit({ type: "agent", state });
-  }
-  checkIdle() {
-    const limit = this.open.size || this.queue.length ? this.idleMs * 3 : this.idleMs;
-    if (this.session && Date.now() - this.lastActivity > limit) this.stop("idle");
-  }
-};
-
-// src/mcp.ts
-import { resolve } from "node:path";
+// src/front.ts
+import { readFileSync as readFileSync3 } from "node:fs";
+import { dirname as dirname2, resolve as resolve2 } from "node:path";
 
 // node_modules/zod/v3/helpers/util.js
 var util;
@@ -41415,7 +41556,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
+        await new Promise((resolve4) => setTimeout(resolve4, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error62) {
@@ -41432,7 +41573,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve4, reject) => {
       const earlyReject = (error62) => {
         reject(error62);
       };
@@ -41510,7 +41651,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve2(parseResult.data);
+            resolve4(parseResult.data);
           }
         } catch (error62) {
           reject(error62);
@@ -41772,12 +41913,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve4, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve2, interval);
+      const timeoutId = setTimeout(resolve4, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -41937,6 +42078,1538 @@ var AjvJsonSchemaValidator = class {
     };
   }
 };
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/client.js
+var ExperimentalClientTasks = class {
+  constructor(_client) {
+    this._client = _client;
+  }
+  /**
+   * Calls a tool and returns an AsyncGenerator that yields response messages.
+   * The generator is guaranteed to end with either a 'result' or 'error' message.
+   *
+   * This method provides streaming access to tool execution, allowing you to
+   * observe intermediate task status updates for long-running tool calls.
+   * Automatically validates structured output if the tool has an outputSchema.
+   *
+   * @example
+   * ```typescript
+   * const stream = client.experimental.tasks.callToolStream({ name: 'myTool', arguments: {} });
+   * for await (const message of stream) {
+   *   switch (message.type) {
+   *     case 'taskCreated':
+   *       console.log('Tool execution started:', message.task.taskId);
+   *       break;
+   *     case 'taskStatus':
+   *       console.log('Tool status:', message.task.status);
+   *       break;
+   *     case 'result':
+   *       console.log('Tool result:', message.result);
+   *       break;
+   *     case 'error':
+   *       console.error('Tool error:', message.error);
+   *       break;
+   *   }
+   * }
+   * ```
+   *
+   * @param params - Tool call parameters (name and arguments)
+   * @param resultSchema - Zod schema for validating the result (defaults to CallToolResultSchema)
+   * @param options - Optional request options (timeout, signal, task creation params, etc.)
+   * @returns AsyncGenerator that yields ResponseMessage objects
+   *
+   * @experimental
+   */
+  async *callToolStream(params, resultSchema = CallToolResultSchema, options) {
+    const clientInternal = this._client;
+    const optionsWithTask = {
+      ...options,
+      // We check if the tool is known to be a task during auto-configuration, but assume
+      // the caller knows what they're doing if they pass this explicitly
+      task: options?.task ?? (clientInternal.isToolTask(params.name) ? {} : void 0)
+    };
+    const stream = clientInternal.requestStream({ method: "tools/call", params }, resultSchema, optionsWithTask);
+    const validator = clientInternal.getToolOutputValidator(params.name);
+    for await (const message of stream) {
+      if (message.type === "result" && validator) {
+        const result2 = message.result;
+        if (!result2.structuredContent && !result2.isError) {
+          yield {
+            type: "error",
+            error: new McpError(ErrorCode.InvalidRequest, `Tool ${params.name} has an output schema but did not return structured content`)
+          };
+          return;
+        }
+        if (result2.structuredContent) {
+          try {
+            const validationResult = validator(result2.structuredContent);
+            if (!validationResult.valid) {
+              yield {
+                type: "error",
+                error: new McpError(ErrorCode.InvalidParams, `Structured content does not match the tool's output schema: ${validationResult.errorMessage}`)
+              };
+              return;
+            }
+          } catch (error62) {
+            if (error62 instanceof McpError) {
+              yield { type: "error", error: error62 };
+              return;
+            }
+            yield {
+              type: "error",
+              error: new McpError(ErrorCode.InvalidParams, `Failed to validate structured content: ${error62 instanceof Error ? error62.message : String(error62)}`)
+            };
+            return;
+          }
+        }
+      }
+      yield message;
+    }
+  }
+  /**
+   * Gets the current status of a task.
+   *
+   * @param taskId - The task identifier
+   * @param options - Optional request options
+   * @returns The task status
+   *
+   * @experimental
+   */
+  async getTask(taskId, options) {
+    return this._client.getTask({ taskId }, options);
+  }
+  /**
+   * Retrieves the result of a completed task.
+   *
+   * @param taskId - The task identifier
+   * @param resultSchema - Zod schema for validating the result
+   * @param options - Optional request options
+   * @returns The task result
+   *
+   * @experimental
+   */
+  async getTaskResult(taskId, resultSchema, options) {
+    return this._client.getTaskResult({ taskId }, resultSchema, options);
+  }
+  /**
+   * Lists tasks with optional pagination.
+   *
+   * @param cursor - Optional pagination cursor
+   * @param options - Optional request options
+   * @returns List of tasks with optional next cursor
+   *
+   * @experimental
+   */
+  async listTasks(cursor, options) {
+    return this._client.listTasks(cursor ? { cursor } : void 0, options);
+  }
+  /**
+   * Cancels a running task.
+   *
+   * @param taskId - The task identifier
+   * @param options - Optional request options
+   *
+   * @experimental
+   */
+  async cancelTask(taskId, options) {
+    return this._client.cancelTask({ taskId }, options);
+  }
+  /**
+   * Sends a request and returns an AsyncGenerator that yields response messages.
+   * The generator is guaranteed to end with either a 'result' or 'error' message.
+   *
+   * This method provides streaming access to request processing, allowing you to
+   * observe intermediate task status updates for task-augmented requests.
+   *
+   * @param request - The request to send
+   * @param resultSchema - Zod schema for validating the result
+   * @param options - Optional request options (timeout, signal, task creation params, etc.)
+   * @returns AsyncGenerator that yields ResponseMessage objects
+   *
+   * @experimental
+   */
+  requestStream(request, resultSchema, options) {
+    return this._client.requestStream(request, resultSchema, options);
+  }
+};
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
+function assertToolsCallTaskCapability(requests, method, entityName) {
+  if (!requests) {
+    throw new Error(`${entityName} does not support task creation (required for ${method})`);
+  }
+  switch (method) {
+    case "tools/call":
+      if (!requests.tools?.call) {
+        throw new Error(`${entityName} does not support task creation for tools/call (required for ${method})`);
+      }
+      break;
+    default:
+      break;
+  }
+}
+function assertClientRequestTaskCapability(requests, method, entityName) {
+  if (!requests) {
+    throw new Error(`${entityName} does not support task creation (required for ${method})`);
+  }
+  switch (method) {
+    case "sampling/createMessage":
+      if (!requests.sampling?.createMessage) {
+        throw new Error(`${entityName} does not support task creation for sampling/createMessage (required for ${method})`);
+      }
+      break;
+    case "elicitation/create":
+      if (!requests.elicitation?.create) {
+        throw new Error(`${entityName} does not support task creation for elicitation/create (required for ${method})`);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js
+function applyElicitationDefaults(schema, data) {
+  if (!schema || data === null || typeof data !== "object")
+    return;
+  if (schema.type === "object" && schema.properties && typeof schema.properties === "object") {
+    const obj = data;
+    const props = schema.properties;
+    for (const key of Object.keys(props)) {
+      const propSchema = props[key];
+      if (obj[key] === void 0 && Object.prototype.hasOwnProperty.call(propSchema, "default")) {
+        obj[key] = propSchema.default;
+      }
+      if (obj[key] !== void 0) {
+        applyElicitationDefaults(propSchema, obj[key]);
+      }
+    }
+  }
+  if (Array.isArray(schema.anyOf)) {
+    for (const sub of schema.anyOf) {
+      if (typeof sub !== "boolean") {
+        applyElicitationDefaults(sub, data);
+      }
+    }
+  }
+  if (Array.isArray(schema.oneOf)) {
+    for (const sub of schema.oneOf) {
+      if (typeof sub !== "boolean") {
+        applyElicitationDefaults(sub, data);
+      }
+    }
+  }
+}
+function getSupportedElicitationModes(capabilities) {
+  if (!capabilities) {
+    return { supportsFormMode: false, supportsUrlMode: false };
+  }
+  const hasFormCapability = capabilities.form !== void 0;
+  const hasUrlCapability = capabilities.url !== void 0;
+  const supportsFormMode = hasFormCapability || !hasFormCapability && !hasUrlCapability;
+  const supportsUrlMode = hasUrlCapability;
+  return { supportsFormMode, supportsUrlMode };
+}
+var Client = class extends Protocol {
+  /**
+   * Initializes this client with the given name and version information.
+   */
+  constructor(_clientInfo, options) {
+    super(options);
+    this._clientInfo = _clientInfo;
+    this._cachedToolOutputValidators = /* @__PURE__ */ new Map();
+    this._cachedKnownTaskTools = /* @__PURE__ */ new Set();
+    this._cachedRequiredTaskTools = /* @__PURE__ */ new Set();
+    this._listChangedDebounceTimers = /* @__PURE__ */ new Map();
+    this._capabilities = options?.capabilities ?? {};
+    this._jsonSchemaValidator = options?.jsonSchemaValidator ?? new AjvJsonSchemaValidator();
+    if (options?.listChanged) {
+      this._pendingListChangedConfig = options.listChanged;
+    }
+  }
+  /**
+   * Set up handlers for list changed notifications based on config and server capabilities.
+   * This should only be called after initialization when server capabilities are known.
+   * Handlers are silently skipped if the server doesn't advertise the corresponding listChanged capability.
+   * @internal
+   */
+  _setupListChangedHandlers(config3) {
+    if (config3.tools && this._serverCapabilities?.tools?.listChanged) {
+      this._setupListChangedHandler("tools", ToolListChangedNotificationSchema, config3.tools, async () => {
+        const result2 = await this.listTools();
+        return result2.tools;
+      });
+    }
+    if (config3.prompts && this._serverCapabilities?.prompts?.listChanged) {
+      this._setupListChangedHandler("prompts", PromptListChangedNotificationSchema, config3.prompts, async () => {
+        const result2 = await this.listPrompts();
+        return result2.prompts;
+      });
+    }
+    if (config3.resources && this._serverCapabilities?.resources?.listChanged) {
+      this._setupListChangedHandler("resources", ResourceListChangedNotificationSchema, config3.resources, async () => {
+        const result2 = await this.listResources();
+        return result2.resources;
+      });
+    }
+  }
+  /**
+   * Access experimental features.
+   *
+   * WARNING: These APIs are experimental and may change without notice.
+   *
+   * @experimental
+   */
+  get experimental() {
+    if (!this._experimental) {
+      this._experimental = {
+        tasks: new ExperimentalClientTasks(this)
+      };
+    }
+    return this._experimental;
+  }
+  /**
+   * Registers new capabilities. This can only be called before connecting to a transport.
+   *
+   * The new capabilities will be merged with any existing capabilities previously given (e.g., at initialization).
+   */
+  registerCapabilities(capabilities) {
+    if (this.transport) {
+      throw new Error("Cannot register capabilities after connecting to transport");
+    }
+    this._capabilities = mergeCapabilities(this._capabilities, capabilities);
+  }
+  /**
+   * Override request handler registration to enforce client-side validation for elicitation.
+   */
+  setRequestHandler(requestSchema, handler) {
+    const shape = getObjectShape(requestSchema);
+    const methodSchema = shape?.method;
+    if (!methodSchema) {
+      throw new Error("Schema is missing a method literal");
+    }
+    const methodValue = getLiteralValue(methodSchema);
+    if (typeof methodValue !== "string") {
+      throw new Error("Schema method literal must be a string");
+    }
+    const method = methodValue;
+    if (method === "elicitation/create") {
+      const wrappedHandler = async (request, extra) => {
+        const validatedRequest = safeParse3(ElicitRequestSchema, request);
+        if (!validatedRequest.success) {
+          const errorMessage = validatedRequest.error instanceof Error ? validatedRequest.error.message : String(validatedRequest.error);
+          throw new McpError(ErrorCode.InvalidParams, `Invalid elicitation request: ${errorMessage}`);
+        }
+        const { params } = validatedRequest.data;
+        params.mode = params.mode ?? "form";
+        const { supportsFormMode, supportsUrlMode } = getSupportedElicitationModes(this._capabilities.elicitation);
+        if (params.mode === "form" && !supportsFormMode) {
+          throw new McpError(ErrorCode.InvalidParams, "Client does not support form-mode elicitation requests");
+        }
+        if (params.mode === "url" && !supportsUrlMode) {
+          throw new McpError(ErrorCode.InvalidParams, "Client does not support URL-mode elicitation requests");
+        }
+        const result2 = await Promise.resolve(handler(request, extra));
+        if (params.task) {
+          const taskValidationResult = safeParse3(CreateTaskResultSchema, result2);
+          if (!taskValidationResult.success) {
+            const errorMessage = taskValidationResult.error instanceof Error ? taskValidationResult.error.message : String(taskValidationResult.error);
+            throw new McpError(ErrorCode.InvalidParams, `Invalid task creation result: ${errorMessage}`);
+          }
+          return taskValidationResult.data;
+        }
+        const validationResult = safeParse3(ElicitResultSchema, result2);
+        if (!validationResult.success) {
+          const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
+          throw new McpError(ErrorCode.InvalidParams, `Invalid elicitation result: ${errorMessage}`);
+        }
+        const validatedResult = validationResult.data;
+        const requestedSchema = params.mode === "form" ? params.requestedSchema : void 0;
+        if (params.mode === "form" && validatedResult.action === "accept" && validatedResult.content && requestedSchema) {
+          if (this._capabilities.elicitation?.form?.applyDefaults) {
+            try {
+              applyElicitationDefaults(requestedSchema, validatedResult.content);
+            } catch {
+            }
+          }
+        }
+        return validatedResult;
+      };
+      return super.setRequestHandler(requestSchema, wrappedHandler);
+    }
+    if (method === "sampling/createMessage") {
+      const wrappedHandler = async (request, extra) => {
+        const validatedRequest = safeParse3(CreateMessageRequestSchema, request);
+        if (!validatedRequest.success) {
+          const errorMessage = validatedRequest.error instanceof Error ? validatedRequest.error.message : String(validatedRequest.error);
+          throw new McpError(ErrorCode.InvalidParams, `Invalid sampling request: ${errorMessage}`);
+        }
+        const { params } = validatedRequest.data;
+        const result2 = await Promise.resolve(handler(request, extra));
+        if (params.task) {
+          const taskValidationResult = safeParse3(CreateTaskResultSchema, result2);
+          if (!taskValidationResult.success) {
+            const errorMessage = taskValidationResult.error instanceof Error ? taskValidationResult.error.message : String(taskValidationResult.error);
+            throw new McpError(ErrorCode.InvalidParams, `Invalid task creation result: ${errorMessage}`);
+          }
+          return taskValidationResult.data;
+        }
+        const hasTools = params.tools || params.toolChoice;
+        const resultSchema = hasTools ? CreateMessageResultWithToolsSchema : CreateMessageResultSchema;
+        const validationResult = safeParse3(resultSchema, result2);
+        if (!validationResult.success) {
+          const errorMessage = validationResult.error instanceof Error ? validationResult.error.message : String(validationResult.error);
+          throw new McpError(ErrorCode.InvalidParams, `Invalid sampling result: ${errorMessage}`);
+        }
+        return validationResult.data;
+      };
+      return super.setRequestHandler(requestSchema, wrappedHandler);
+    }
+    return super.setRequestHandler(requestSchema, handler);
+  }
+  assertCapability(capability, method) {
+    if (!this._serverCapabilities?.[capability]) {
+      throw new Error(`Server does not support ${capability} (required for ${method})`);
+    }
+  }
+  async connect(transport, options) {
+    await super.connect(transport);
+    if (transport.sessionId !== void 0) {
+      return;
+    }
+    try {
+      const result2 = await this.request({
+        method: "initialize",
+        params: {
+          protocolVersion: LATEST_PROTOCOL_VERSION,
+          capabilities: this._capabilities,
+          clientInfo: this._clientInfo
+        }
+      }, InitializeResultSchema, options);
+      if (result2 === void 0) {
+        throw new Error(`Server sent invalid initialize result: ${result2}`);
+      }
+      if (!SUPPORTED_PROTOCOL_VERSIONS.includes(result2.protocolVersion)) {
+        throw new Error(`Server's protocol version is not supported: ${result2.protocolVersion}`);
+      }
+      this._serverCapabilities = result2.capabilities;
+      this._serverVersion = result2.serverInfo;
+      if (transport.setProtocolVersion) {
+        transport.setProtocolVersion(result2.protocolVersion);
+      }
+      this._instructions = result2.instructions;
+      await this.notification({
+        method: "notifications/initialized"
+      });
+      if (this._pendingListChangedConfig) {
+        this._setupListChangedHandlers(this._pendingListChangedConfig);
+        this._pendingListChangedConfig = void 0;
+      }
+    } catch (error62) {
+      void this.close();
+      throw error62;
+    }
+  }
+  /**
+   * After initialization has completed, this will be populated with the server's reported capabilities.
+   */
+  getServerCapabilities() {
+    return this._serverCapabilities;
+  }
+  /**
+   * After initialization has completed, this will be populated with information about the server's name and version.
+   */
+  getServerVersion() {
+    return this._serverVersion;
+  }
+  /**
+   * After initialization has completed, this may be populated with information about the server's instructions.
+   */
+  getInstructions() {
+    return this._instructions;
+  }
+  assertCapabilityForMethod(method) {
+    switch (method) {
+      case "logging/setLevel":
+        if (!this._serverCapabilities?.logging) {
+          throw new Error(`Server does not support logging (required for ${method})`);
+        }
+        break;
+      case "prompts/get":
+      case "prompts/list":
+        if (!this._serverCapabilities?.prompts) {
+          throw new Error(`Server does not support prompts (required for ${method})`);
+        }
+        break;
+      case "resources/list":
+      case "resources/templates/list":
+      case "resources/read":
+      case "resources/subscribe":
+      case "resources/unsubscribe":
+        if (!this._serverCapabilities?.resources) {
+          throw new Error(`Server does not support resources (required for ${method})`);
+        }
+        if (method === "resources/subscribe" && !this._serverCapabilities.resources.subscribe) {
+          throw new Error(`Server does not support resource subscriptions (required for ${method})`);
+        }
+        break;
+      case "tools/call":
+      case "tools/list":
+        if (!this._serverCapabilities?.tools) {
+          throw new Error(`Server does not support tools (required for ${method})`);
+        }
+        break;
+      case "completion/complete":
+        if (!this._serverCapabilities?.completions) {
+          throw new Error(`Server does not support completions (required for ${method})`);
+        }
+        break;
+      case "initialize":
+        break;
+      case "ping":
+        break;
+    }
+  }
+  assertNotificationCapability(method) {
+    switch (method) {
+      case "notifications/roots/list_changed":
+        if (!this._capabilities.roots?.listChanged) {
+          throw new Error(`Client does not support roots list changed notifications (required for ${method})`);
+        }
+        break;
+      case "notifications/initialized":
+        break;
+      case "notifications/cancelled":
+        break;
+      case "notifications/progress":
+        break;
+    }
+  }
+  assertRequestHandlerCapability(method) {
+    if (!this._capabilities) {
+      return;
+    }
+    switch (method) {
+      case "sampling/createMessage":
+        if (!this._capabilities.sampling) {
+          throw new Error(`Client does not support sampling capability (required for ${method})`);
+        }
+        break;
+      case "elicitation/create":
+        if (!this._capabilities.elicitation) {
+          throw new Error(`Client does not support elicitation capability (required for ${method})`);
+        }
+        break;
+      case "roots/list":
+        if (!this._capabilities.roots) {
+          throw new Error(`Client does not support roots capability (required for ${method})`);
+        }
+        break;
+      case "tasks/get":
+      case "tasks/list":
+      case "tasks/result":
+      case "tasks/cancel":
+        if (!this._capabilities.tasks) {
+          throw new Error(`Client does not support tasks capability (required for ${method})`);
+        }
+        break;
+      case "ping":
+        break;
+    }
+  }
+  assertTaskCapability(method) {
+    assertToolsCallTaskCapability(this._serverCapabilities?.tasks?.requests, method, "Server");
+  }
+  assertTaskHandlerCapability(method) {
+    if (!this._capabilities) {
+      return;
+    }
+    assertClientRequestTaskCapability(this._capabilities.tasks?.requests, method, "Client");
+  }
+  async ping(options) {
+    return this.request({ method: "ping" }, EmptyResultSchema, options);
+  }
+  async complete(params, options) {
+    return this.request({ method: "completion/complete", params }, CompleteResultSchema, options);
+  }
+  async setLoggingLevel(level, options) {
+    return this.request({ method: "logging/setLevel", params: { level } }, EmptyResultSchema, options);
+  }
+  async getPrompt(params, options) {
+    return this.request({ method: "prompts/get", params }, GetPromptResultSchema, options);
+  }
+  async listPrompts(params, options) {
+    return this.request({ method: "prompts/list", params }, ListPromptsResultSchema, options);
+  }
+  async listResources(params, options) {
+    return this.request({ method: "resources/list", params }, ListResourcesResultSchema, options);
+  }
+  async listResourceTemplates(params, options) {
+    return this.request({ method: "resources/templates/list", params }, ListResourceTemplatesResultSchema, options);
+  }
+  async readResource(params, options) {
+    return this.request({ method: "resources/read", params }, ReadResourceResultSchema, options);
+  }
+  async subscribeResource(params, options) {
+    return this.request({ method: "resources/subscribe", params }, EmptyResultSchema, options);
+  }
+  async unsubscribeResource(params, options) {
+    return this.request({ method: "resources/unsubscribe", params }, EmptyResultSchema, options);
+  }
+  /**
+   * Calls a tool and waits for the result. Automatically validates structured output if the tool has an outputSchema.
+   *
+   * For task-based execution with streaming behavior, use client.experimental.tasks.callToolStream() instead.
+   */
+  async callTool(params, resultSchema = CallToolResultSchema, options) {
+    if (this.isToolTaskRequired(params.name)) {
+      throw new McpError(ErrorCode.InvalidRequest, `Tool "${params.name}" requires task-based execution. Use client.experimental.tasks.callToolStream() instead.`);
+    }
+    const result2 = await this.request({ method: "tools/call", params }, resultSchema, options);
+    const validator = this.getToolOutputValidator(params.name);
+    if (validator) {
+      if (!result2.structuredContent && !result2.isError) {
+        throw new McpError(ErrorCode.InvalidRequest, `Tool ${params.name} has an output schema but did not return structured content`);
+      }
+      if (result2.structuredContent) {
+        try {
+          const validationResult = validator(result2.structuredContent);
+          if (!validationResult.valid) {
+            throw new McpError(ErrorCode.InvalidParams, `Structured content does not match the tool's output schema: ${validationResult.errorMessage}`);
+          }
+        } catch (error62) {
+          if (error62 instanceof McpError) {
+            throw error62;
+          }
+          throw new McpError(ErrorCode.InvalidParams, `Failed to validate structured content: ${error62 instanceof Error ? error62.message : String(error62)}`);
+        }
+      }
+    }
+    return result2;
+  }
+  isToolTask(toolName) {
+    if (!this._serverCapabilities?.tasks?.requests?.tools?.call) {
+      return false;
+    }
+    return this._cachedKnownTaskTools.has(toolName);
+  }
+  /**
+   * Check if a tool requires task-based execution.
+   * Unlike isToolTask which includes 'optional' tools, this only checks for 'required'.
+   */
+  isToolTaskRequired(toolName) {
+    return this._cachedRequiredTaskTools.has(toolName);
+  }
+  /**
+   * Cache validators for tool output schemas.
+   * Called after listTools() to pre-compile validators for better performance.
+   */
+  cacheToolMetadata(tools) {
+    this._cachedToolOutputValidators.clear();
+    this._cachedKnownTaskTools.clear();
+    this._cachedRequiredTaskTools.clear();
+    for (const tool of tools) {
+      if (tool.outputSchema) {
+        const toolValidator = this._jsonSchemaValidator.getValidator(tool.outputSchema);
+        this._cachedToolOutputValidators.set(tool.name, toolValidator);
+      }
+      const taskSupport = tool.execution?.taskSupport;
+      if (taskSupport === "required" || taskSupport === "optional") {
+        this._cachedKnownTaskTools.add(tool.name);
+      }
+      if (taskSupport === "required") {
+        this._cachedRequiredTaskTools.add(tool.name);
+      }
+    }
+  }
+  /**
+   * Get cached validator for a tool
+   */
+  getToolOutputValidator(toolName) {
+    return this._cachedToolOutputValidators.get(toolName);
+  }
+  async listTools(params, options) {
+    const result2 = await this.request({ method: "tools/list", params }, ListToolsResultSchema, options);
+    this.cacheToolMetadata(result2.tools);
+    return result2;
+  }
+  /**
+   * Set up a single list changed handler.
+   * @internal
+   */
+  _setupListChangedHandler(listType, notificationSchema, options, fetcher) {
+    const parseResult = ListChangedOptionsBaseSchema.safeParse(options);
+    if (!parseResult.success) {
+      throw new Error(`Invalid ${listType} listChanged options: ${parseResult.error.message}`);
+    }
+    if (typeof options.onChanged !== "function") {
+      throw new Error(`Invalid ${listType} listChanged options: onChanged must be a function`);
+    }
+    const { autoRefresh, debounceMs } = parseResult.data;
+    const { onChanged } = options;
+    const refresh = async () => {
+      if (!autoRefresh) {
+        onChanged(null, null);
+        return;
+      }
+      try {
+        const items = await fetcher();
+        onChanged(null, items);
+      } catch (e) {
+        const error62 = e instanceof Error ? e : new Error(String(e));
+        onChanged(error62, null);
+      }
+    };
+    const handler = () => {
+      if (debounceMs) {
+        const existingTimer = this._listChangedDebounceTimers.get(listType);
+        if (existingTimer) {
+          clearTimeout(existingTimer);
+        }
+        const timer = setTimeout(refresh, debounceMs);
+        this._listChangedDebounceTimers.set(listType, timer);
+      } else {
+        refresh();
+      }
+    };
+    this.setNotificationHandler(notificationSchema, handler);
+  }
+  async sendRootsListChanged() {
+    return this.notification({ method: "notifications/roots/list_changed" });
+  }
+};
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js
+var import_cross_spawn = __toESM(require_cross_spawn(), 1);
+import process3 from "node:process";
+import { PassThrough as PassThrough2 } from "node:stream";
+var DEFAULT_INHERITED_ENV_VARS = process3.platform === "win32" ? [
+  "APPDATA",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOCALAPPDATA",
+  "PATH",
+  "PROCESSOR_ARCHITECTURE",
+  "SYSTEMDRIVE",
+  "SYSTEMROOT",
+  "TEMP",
+  "USERNAME",
+  "USERPROFILE",
+  "PROGRAMFILES"
+] : (
+  /* list inspired by the default env inheritance of sudo */
+  ["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER"]
+);
+function getDefaultEnvironment() {
+  const env = {};
+  for (const key of DEFAULT_INHERITED_ENV_VARS) {
+    const value2 = process3.env[key];
+    if (value2 === void 0) {
+      continue;
+    }
+    if (value2.startsWith("()")) {
+      continue;
+    }
+    env[key] = value2;
+  }
+  return env;
+}
+var StdioClientTransport = class {
+  constructor(server2) {
+    this._stderrStream = null;
+    this._serverParams = server2;
+    this._readBuffer = new ReadBuffer({ maxBufferSize: server2.maxBufferSize });
+    if (server2.stderr === "pipe" || server2.stderr === "overlapped") {
+      this._stderrStream = new PassThrough2();
+    }
+  }
+  /**
+   * Starts the server process and prepares to communicate with it.
+   */
+  async start() {
+    if (this._process) {
+      throw new Error("StdioClientTransport already started! If using Client class, note that connect() calls start() automatically.");
+    }
+    return new Promise((resolve4, reject) => {
+      this._process = (0, import_cross_spawn.default)(this._serverParams.command, this._serverParams.args ?? [], {
+        // merge default env with server env because mcp server needs some env vars
+        env: {
+          ...getDefaultEnvironment(),
+          ...this._serverParams.env
+        },
+        stdio: ["pipe", "pipe", this._serverParams.stderr ?? "inherit"],
+        shell: false,
+        windowsHide: process3.platform === "win32",
+        cwd: this._serverParams.cwd
+      });
+      this._process.on("error", (error62) => {
+        reject(error62);
+        this.onerror?.(error62);
+      });
+      this._process.on("spawn", () => {
+        resolve4();
+      });
+      this._process.on("close", (_code) => {
+        this._process = void 0;
+        this.onclose?.();
+      });
+      this._process.stdin?.on("error", (error62) => {
+        this.onerror?.(error62);
+      });
+      this._process.stdout?.on("data", (chunk) => {
+        try {
+          this._readBuffer.append(chunk);
+          this.processReadBuffer();
+        } catch (error62) {
+          this.onerror?.(error62);
+          this.close().catch(() => {
+          });
+        }
+      });
+      this._process.stdout?.on("error", (error62) => {
+        this.onerror?.(error62);
+      });
+      if (this._stderrStream && this._process.stderr) {
+        this._process.stderr.pipe(this._stderrStream);
+      }
+    });
+  }
+  /**
+   * The stderr stream of the child process, if `StdioServerParameters.stderr` was set to "pipe" or "overlapped".
+   *
+   * If stderr piping was requested, a PassThrough stream is returned _immediately_, allowing callers to
+   * attach listeners before the start method is invoked. This prevents loss of any early
+   * error output emitted by the child process.
+   */
+  get stderr() {
+    if (this._stderrStream) {
+      return this._stderrStream;
+    }
+    return this._process?.stderr ?? null;
+  }
+  /**
+   * The child process pid spawned by this transport.
+   *
+   * This is only available after the transport has been started.
+   */
+  get pid() {
+    return this._process?.pid ?? null;
+  }
+  processReadBuffer() {
+    while (true) {
+      try {
+        const message = this._readBuffer.readMessage();
+        if (message === null) {
+          break;
+        }
+        this.onmessage?.(message);
+      } catch (error62) {
+        this.onerror?.(error62);
+      }
+    }
+  }
+  async close() {
+    if (this._process) {
+      const processToClose = this._process;
+      this._process = void 0;
+      const closePromise = new Promise((resolve4) => {
+        processToClose.once("close", () => {
+          resolve4();
+        });
+      });
+      try {
+        processToClose.stdin?.end();
+      } catch {
+      }
+      await Promise.race([closePromise, new Promise((resolve4) => setTimeout(resolve4, 2e3).unref())]);
+      if (processToClose.exitCode === null) {
+        try {
+          processToClose.kill("SIGTERM");
+        } catch {
+        }
+        await Promise.race([closePromise, new Promise((resolve4) => setTimeout(resolve4, 2e3).unref())]);
+      }
+      if (processToClose.exitCode === null) {
+        try {
+          processToClose.kill("SIGKILL");
+        } catch {
+        }
+      }
+    }
+    this._readBuffer.clear();
+  }
+  send(message) {
+    return new Promise((resolve4) => {
+      if (!this._process?.stdin) {
+        throw new Error("Not connected");
+      }
+      const json2 = serializeMessage(message);
+      if (this._process.stdin.write(json2)) {
+        resolve4();
+      } else {
+        this._process.stdin.once("drain", resolve4);
+      }
+    });
+  }
+};
+
+// src/front.ts
+var MAX_ROUNDS = 3;
+var MAX_RESULT_CHARS = 8e3;
+var PASS = "pass";
+var FrontDesk = class {
+  constructor(llm, tools, notes) {
+    this.llm = llm;
+    this.tools = tools;
+    this.notes = notes;
+  }
+  llm;
+  tools;
+  notes;
+  async answer(request, signal) {
+    const tools = await this.tools();
+    if (!tools.length) return { why: "no tools", calls: 0 };
+    const messages = [
+      { role: "system", content: instructions(request.language, this.notes()) },
+      { role: "user", content: transcript(request.lines) }
+    ];
+    const offered = [
+      ...tools.map((t) => ({
+        type: "function",
+        function: { name: t.name, description: t.description, parameters: t.parameters }
+      })),
+      {
+        type: "function",
+        function: {
+          name: PASS,
+          description: "Leave this request to the agent. Call it whenever you cannot give the complete answer.",
+          parameters: { type: "object", properties: {} }
+        }
+      }
+    ];
+    let calls = 0;
+    let grounded = false;
+    for (let round = 0; round <= MAX_ROUNDS; round++) {
+      let text = "";
+      const wanted = await this.llm({ messages, tools: offered, signal, onText: (d) => text += d });
+      if (!wanted.length) {
+        if (!grounded) return { why: "answered without looking", calls };
+        return text.trim() ? { text: text.trim(), calls } : { why: "said nothing", calls };
+      }
+      if (wanted.some((c) => c.function.name === PASS)) return { why: "passed", calls };
+      if (round === MAX_ROUNDS) break;
+      messages.push({ role: "assistant", content: text || null, tool_calls: wanted });
+      for (const call of wanted) {
+        const tool = tools.find((t) => t.name === call.function.name);
+        let result2;
+        try {
+          if (!tool) throw new Error(`There is no tool ${call.function.name}.`);
+          calls++;
+          result2 = await tool.call(JSON.parse(call.function.arguments || "{}"), signal);
+          grounded = true;
+        } catch (e) {
+          if (signal.aborted) throw e;
+          result2 = `The call failed: ${e.message}`;
+        }
+        messages.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: result2.length > MAX_RESULT_CHARS ? `${result2.slice(0, MAX_RESULT_CHARS)}
+\u2026 (cut: too long. Narrow the call, or pass.)` : result2
+        });
+      }
+    }
+    return { why: "too many lookups", calls };
+  }
+};
+function instructions(language, notes) {
+  return `You are the fast path of a voice assistant for a coding agent. Whatever the user asks also goes, at this same moment, to the agent itself, which can do anything but needs several seconds. You have a few tools that only look things up.
+
+When one or two tool calls show the complete answer, give it. Otherwise call ${PASS}: the agent then answers as it would have anyway, so passing costs nothing, and a wrong answer costs the user's trust.
+
+Call ${PASS} when:
+- The request is to do, change, write, start or stop anything. You only look things up; never use a tool in a way that changes something.
+- It refers to earlier work or talk that you cannot see, or it is not clear what is meant.
+- It asks for an opinion, a plan, an explanation, or anything a tool result does not state.
+- A tool fails, or its result does not show the answer.
+- The last thing said is not a request at all.
+
+When you answer: ${languageName(language)}, for the ear, the answer first, one to three short sentences. No Markdown, code, paths or ids unless asked for. Say only what the tool result shows; add nothing from your own knowledge.${notes ? `
+
+How to use the tools here:
+${notes}` : ""}`;
+}
+function transcript(lines) {
+  const said = lines.map((l) => `${l.role === "user" ? "User" : "Voice"}: ${l.text.trim()}`).join("\n");
+  return `The conversation so far, from speech recognition, so expect misheard names. The request is at the end.
+${said}`;
+}
+function readFrontFile(path) {
+  const file2 = JSON.parse(readFileSync3(path, "utf8"));
+  if (!file2.mcpServers || typeof file2.mcpServers !== "object") throw new Error(`${path} has no mcpServers`);
+  let notes = "";
+  if (file2.notes) notes = readFileSync3(resolve2(dirname2(path), file2.notes), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "");
+  return { file: file2, notes: notes.trim() };
+}
+var McpTools = class {
+  constructor(file2, cwd) {
+    this.file = file2;
+    this.cwd = cwd;
+  }
+  file;
+  cwd;
+  started;
+  clients = [];
+  list() {
+    this.started ??= this.start().catch((e) => {
+      log("front.tools_failed", { message: e.message });
+      this.started = void 0;
+      return [];
+    });
+    return this.started;
+  }
+  close() {
+    for (const client of this.clients.splice(0)) void client.close().catch(() => {
+    });
+    this.started = void 0;
+  }
+  async start() {
+    const tools = [];
+    for (const [server2, spec] of Object.entries(this.file.mcpServers)) {
+      const client = new Client({ name: "talk2agent-front", version: "1" });
+      await client.connect(
+        new StdioClientTransport({
+          command: spec.command,
+          args: spec.args ?? [],
+          // Not this process's own environment: it holds the keys of the voice providers.
+          env: { ...getDefaultEnvironment(), ...spec.env },
+          cwd: this.cwd,
+          stderr: "ignore"
+        })
+      );
+      this.clients.push(client);
+      const listed = await client.listTools();
+      for (const tool of listed.tools) {
+        if (spec.tools && !spec.tools.includes(tool.name)) continue;
+        tools.push({
+          name: `${server2}__${tool.name}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64),
+          description: tool.description ?? "",
+          parameters: tool.inputSchema,
+          call: async (args, signal) => {
+            const result2 = await client.callTool({ name: tool.name, arguments: args }, void 0, { signal });
+            const text = result2.content.map((c) => c.type === "text" ? c.text ?? "" : `[${c.type}]`).join("\n");
+            if (result2.isError) throw new Error(text || "the tool reported an error");
+            return text;
+          }
+        });
+      }
+    }
+    log("front.tools", { servers: this.clients.length, tools: tools.length });
+    return tools;
+  }
+};
+
+// src/hub.ts
+var RESUME_LINES = 6;
+var RESUME_WITHIN_MS = 2 * 6e4;
+var MAX_LINES = 400;
+var SAME_LINE_MS = 2e3;
+var TASK_LINES = 12;
+var TASK_LINE_CHARS = 600;
+var AWAY_AFTER_MS = 5e3;
+var FRONT_LINES = 8;
+var Hub = class {
+  constructor(idleMs) {
+    this.idleMs = idleMs;
+    this.idleTimer = setInterval(() => this.checkIdle(), 1e4);
+    this.idleTimer.unref();
+  }
+  idleMs;
+  onEvent = () => {
+  };
+  onAudio = () => {
+  };
+  listeners = /* @__PURE__ */ new Set();
+  session;
+  /** Who started the current call, unless it was the page. */
+  front;
+  /**
+   * Set while somewhere other than the terminal can answer a permission prompt with a button
+   * (Discord). The user chose that for when they are away from the terminal.
+   */
+  approver = false;
+  approvals = /* @__PURE__ */ new Map();
+  approvalIds = 0;
+  /** The permission question the voice is putting to the user, and how to take it back. */
+  asking;
+  /** Counts conversations, so that a late event from an old one is ignored. */
+  epoch = 0;
+  lines = [];
+  /** The line each speaker is on, and when they last added to it. */
+  speaking = {};
+  lineIds = 0;
+  handedOver = 0;
+  queue = [];
+  open = /* @__PURE__ */ new Map();
+  /** When each task arrived and was picked up, to log how long the user waited. */
+  timing = /* @__PURE__ */ new Map();
+  waiter;
+  undelivered = [];
+  typed = 0;
+  serial = 0;
+  /** Looks things up while the agent works, if the project set one up. */
+  frontDesk;
+  /** The front's run for each task that is not answered yet, and what came of it. */
+  fronts = /* @__PURE__ */ new Map();
+  /** Answers of the front that the agent has not seen yet. */
+  frontNews = [];
+  language = "en";
+  awayTimer;
+  state = "away";
+  lastActivity = Date.now();
+  idleTimer;
+  /** For a second front end: the page keeps `onEvent`. Returns how to stop listening. */
+  listen(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  emit(e) {
+    this.onEvent(e);
+    for (const listener of this.listeners) listener(e);
+  }
+  // Only a counter crosses the browser boundary. Speech stays in the usual task flow.
+  get backlog() {
+    return { queued: this.queue.length, revision: this.serial };
+  }
+  permissionNotice() {
+    if (!this.session) return;
+    this.emit({ type: "permission" });
+    this.session.speak(
+      "Tell the user in their language that Claude Code needs permission. They must review the prompt in Claude Code. A spoken answer cannot grant permission."
+    );
+  }
+  /** Whether the current call came from somewhere other than the page, which then must not end it. */
+  get elsewhere() {
+    return !!this.session && !!this.front;
+  }
+  /** Whether the user can answer a permission prompt from where they are, without the terminal. */
+  get approves() {
+    return this.approver || !!this.session && !!this.front?.approves;
+  }
+  /**
+   * Puts a permission prompt of Claude Code to the user where they are: as buttons, and by voice
+   * in a call that allows it. Resolves with their answer, or with undefined when none came (then
+   * the prompt in the terminal decides). From the page, the user is only told to look there.
+   */
+  askPermission(text, timeoutMs, signal) {
+    if (!this.approves) {
+      this.permissionNotice();
+      return Promise.resolve(void 0);
+    }
+    if (signal?.aborted) return Promise.resolve(void 0);
+    const id = `approval_${++this.approvalIds}`;
+    this.lastActivity = Date.now();
+    return new Promise((resolve4) => {
+      const settle2 = (allow) => {
+        if (!this.approvals.delete(id)) return;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", expire);
+        const state = allow === void 0 ? "expired" : allow ? "allowed" : "denied";
+        log("approval", { id, state });
+        this.emit({ type: "approval", id, text, state });
+        if (this.asking?.id === id) {
+          this.asking.cancel?.();
+          this.asking = void 0;
+        }
+        resolve4(allow);
+        this.askByVoice();
+      };
+      const expire = () => settle2(void 0);
+      const timer = setTimeout(expire, timeoutMs);
+      timer.unref();
+      signal?.addEventListener("abort", expire, { once: true });
+      this.approvals.set(id, { text, settle: settle2 });
+      this.emit({ type: "approval", id, text, state: "asked" });
+      this.askByVoice();
+    });
+  }
+  /** A button or a typed word. Without an id, it answers the oldest open question. */
+  answerPermission(allow, id) {
+    const entry = id ? this.approvals.get(id) : this.approvals.values().next().value;
+    if (!entry) return false;
+    this.lastActivity = Date.now();
+    entry.settle(allow);
+    return true;
+  }
+  get approvalsOpen() {
+    return this.approvals.size;
+  }
+  /** One question at a time: a yes must not be taken for the wrong one. */
+  askByVoice() {
+    const session = this.session;
+    if (this.asking || !session || !this.front?.approves) return;
+    const next = this.approvals.entries().next().value;
+    if (!next) return;
+    const [id, { text, settle: settle2 }] = next;
+    this.asking = { id };
+    if (session.permission) this.asking.cancel = session.permission(text, (allow) => settle2(allow));
+    else {
+      session.speak(
+        `Claude Code is waiting for permission to do this: ${text}
+Tell the user in their language, and that they can allow or deny it with the buttons in the chat.`
+      );
+    }
+  }
+  // Keep a Stop/PostToolBatch hook in the interrupted turn from consuming the
+  // request meant for its replacement. A failed or disconnected UI cannot lock it up.
+  steerUntil = 0;
+  get steering() {
+    return Date.now() < this.steerUntil;
+  }
+  steer(revision) {
+    if (!this.queue.length || this.serial !== revision || this.steering) return false;
+    this.steerUntil = Date.now() + 5e3;
+    return true;
+  }
+  get connected() {
+    return !!this.session;
+  }
+  /** Whether the agent is inside `next`. */
+  get awaited() {
+    return !!this.waiter;
+  }
+  get agent() {
+    return this.state;
+  }
+  /**
+   * The provider's content filter cut the call while the voice was speaking. The page calls back
+   * by itself. Forget what was being said, so that the next call does not trip on it again, and
+   * have the voice explain what happened.
+   */
+  filtered() {
+    for (let i = this.lines.length - 1; i >= 0 && this.lines[i].role === "assistant"; i--) this.lines.pop();
+    this.handedOver = Math.min(this.handedOver, this.lines.length);
+    this.speaking = {};
+    this.undelivered.push(
+      "The call was cut off because the voice provider's content filter stopped the passage you were reading aloud. Tell the user that in one sentence, say that the text is on the page for them to read, and do not read or quote that passage again. Then ask what they want next."
+    );
+  }
+  /** The user moved the pace setting during a call: tell the voice, without reconnecting. */
+  setPace(pace) {
+    const session = this.session;
+    if (!session) return;
+    if (session.instruct) session.instruct(paceNote(pace));
+    else session.note(paceNote(pace));
+  }
+  // ---- the user's side ----
+  /** Starts a conversation, ending any other. Returns the SDP answer for `webrtc` voices. */
+  async start(voice, options, front) {
+    this.stop("replaced");
+    const epoch = ++this.epoch;
+    const live = (f) => {
+      return (...a) => {
+        if (epoch === this.epoch) f(...a);
+      };
+    };
+    const pending = this.queue.length || this.open.size || this.undelivered.length;
+    const resumes = pending || Date.now() - this.lastActivity < RESUME_WITHIN_MS;
+    const history = resumes ? this.lines.slice(-RESUME_LINES).map((l) => ({ ...l })) : [];
+    let isReady = false;
+    const onReady = () => {
+      if (!this.session || !isReady) return;
+      this.emit({ type: "ready" });
+      this.emit({ type: "agent", state: this.state });
+      for (const text of this.undelivered.splice(0)) this.session.speak(text);
+      this.askByVoice();
+    };
+    let said = { user: 0, assistant: 0 };
+    const events = {
+      ready: live(() => {
+        log("voice.ready");
+        isReady = true;
+        onReady();
+      }),
+      transcript: live((role, delta) => {
+        if (!said[role]) log("voice.first_words", { role });
+        said[role] += delta.length;
+        this.heard(role, delta);
+      }),
+      task: live((id, request) => {
+        log("voice.task", { id });
+        this.add(id, "voice", request);
+      }),
+      usage: live((seconds) => this.emit({ type: "usage", seconds })),
+      error: live((message) => {
+        log("voice.error", { message });
+        this.emit({ type: "error", message });
+      }),
+      flush: live(() => this.emit({ type: "flush" })),
+      audio: live((pcm) => front ? front.audio(pcm) : this.onAudio(pcm)),
+      closed: live((reason2) => {
+        log("voice.closed", { reason: reason2, heard_chars: said.user, said_chars: said.assistant });
+        said = { user: 0, assistant: 0 };
+        if (reason2 === "content") this.filtered();
+        this.hungUp();
+        this.epoch++;
+        this.emit({ type: "ended", reason: reason2 });
+      })
+    };
+    const session = await voice.connect({ ...options, history, approves: !!front?.approves }, events);
+    if (epoch !== this.epoch) {
+      session.close();
+      return void 0;
+    }
+    this.session = session;
+    this.front = front;
+    this.language = options.language;
+    this.lastActivity = Date.now();
+    onReady();
+    return session.answer;
+  }
+  /** The voice is gone. An open permission question stays, for the buttons, until it times out. */
+  hungUp() {
+    this.session = void 0;
+    this.front = void 0;
+    this.asking = void 0;
+  }
+  stop(reason2 = "closed") {
+    this.epoch++;
+    const session = this.session;
+    this.hungUp();
+    if (!session) return;
+    session.close();
+    this.emit({ type: "ended", reason: reason2 });
+  }
+  audioIn(pcm) {
+    this.session?.audioIn?.(pcm);
+  }
+  /** Typed in the page: for names, paths and links that are no fun to spell out loud. */
+  type(text) {
+    this.session?.note(`The user typed this to the agent, which is handling it: ${text}`);
+    const id = `typed_${++this.typed}`;
+    this.add(id, "typed", text);
+    return id;
+  }
+  heard(role, delta) {
+    this.lastActivity = Date.now();
+    const now = Date.now();
+    let on = this.speaking[role];
+    const at = on ? this.lines.indexOf(on.line) : -1;
+    const same = on && at >= this.handedOver && (at === this.lines.length - 1 || now - on.at < SAME_LINE_MS);
+    if (on && same) {
+      on.line.text += delta;
+      on.at = now;
+    } else {
+      on = { line: { role, text: delta }, id: ++this.lineIds, at: now };
+      this.speaking[role] = on;
+      this.lines.push(on.line);
+    }
+    if (this.lines.length > MAX_LINES) {
+      const cut = this.lines.length - MAX_LINES;
+      this.lines.splice(0, cut);
+      this.handedOver = Math.max(0, this.handedOver - cut);
+    }
+    this.emit({ type: "transcript", role, delta, line: on.id });
+  }
+  add(id, source, request) {
+    this.lastActivity = Date.now();
+    const copy = (lines) => lines.map((l) => ({ ...l, text: l.text.trim() })).filter((l) => l.text).slice(-TASK_LINES).map((l) => l.text.length > TASK_LINE_CHARS ? { ...l, text: `${l.text.slice(0, TASK_LINE_CHARS)}\u2026` } : l);
+    const task = {
+      id,
+      source,
+      ...request ? { request } : {},
+      conversation: copy(this.lines.slice(this.handedOver))
+    };
+    this.handedOver = this.lines.length;
+    this.timing.set(id, { asked: Date.now() });
+    this.serial++;
+    this.queue.push(task);
+    this.report(task, "sent");
+    this.askFront(task);
+    if (this.waiter) this.waiter(this.take());
+    else if (this.state === "away") {
+      this.session?.speak(
+        "Nobody is listening in the terminal right now. Tell the user to run the talk command of talk2agent there; the request is kept until then.",
+        id
+      );
+    }
+  }
+  // ---- the agent's side ----
+  /** Waits for the user to ask for something. */
+  next(signal) {
+    this.waiter?.("replaced");
+    if (signal.aborted) return Promise.resolve("timeout");
+    const queued = this.take();
+    if (queued) return Promise.resolve(queued);
+    return new Promise((resolve4) => {
+      const done = (outcome) => {
+        signal.removeEventListener("abort", abort);
+        this.waiter = void 0;
+        this.updateAgent();
+        resolve4(outcome);
+      };
+      const abort = () => done("timeout");
+      this.waiter = done;
+      signal.addEventListener("abort", abort, { once: true });
+      this.updateAgent();
+    });
+  }
+  /** Requests that came in while the agent was busy. Taking them makes them the agent's. */
+  drain() {
+    if (this.steering) return [];
+    const tasks = [];
+    for (let t = this.take(); t; t = this.take()) tasks.push(t);
+    return tasks;
+  }
+  /** Taken but not answered yet, oldest first. */
+  unanswered() {
+    return [...this.open.keys()];
+  }
+  progress(id, text, aloud) {
+    this.lastActivity = Date.now();
+    this.emit({ type: "note", text });
+    if (aloud) this.session?.speak(text, id);
+    else this.session?.note(text, id);
+  }
+  /**
+   * Hands the request to the fast front as well, without waiting for it. Whoever answers first is
+   * heard; the agent is told what the front said, and decides whether that was all.
+   */
+  askFront(task) {
+    const desk = this.frontDesk;
+    if (!desk) return;
+    const run = { abort: new AbortController() };
+    this.fronts.set(task.id, run);
+    const asked = Date.now();
+    const lines = this.lines.slice(-FRONT_LINES).map((l) => ({ ...l }));
+    if (task.source === "typed" && task.request) lines.push({ role: "user", text: task.request });
+    desk({ lines, language: this.language }, run.abort.signal).then((outcome) => {
+      if (this.fronts.get(task.id) !== run || run.abort.signal.aborted) return;
+      const ms = Date.now() - asked;
+      if (!outcome.text) {
+        this.fronts.delete(task.id);
+        return log("front.passed", { id: task.id, ms, why: outcome.why, calls: outcome.calls });
+      }
+      log("front.answered", { id: task.id, ms, calls: outcome.calls, chars: outcome.text.length });
+      run.answer = outcome.text;
+      if (this.queue.includes(task)) {
+        task.front = outcome.text;
+        run.told = true;
+      } else this.frontNews.push({ task_id: task.id, said: outcome.text });
+      this.say(task.id, outcome.text);
+    }).catch((e) => {
+      if (this.fronts.get(task.id) === run) this.fronts.delete(task.id);
+      if (!run.abort.signal.aborted) log("front.failed", { id: task.id, message: e.message });
+    });
+  }
+  /** What the front said about tasks the agent is working on. Taking them tells the agent. */
+  drainFront() {
+    const news = this.frontNews.splice(0);
+    for (const n of news) {
+      const run = this.fronts.get(n.task_id);
+      if (run) run.told = true;
+    }
+    return news;
+  }
+  say(id, text, details) {
+    this.emit({ type: "result", text, ...details ? { details } : {} });
+    if (this.session) {
+      if (this.session.speakAnswer) this.session.speakAnswer(text);
+      else this.session.speak(text, id);
+      return true;
+    }
+    this.undelivered.push(text);
+    return false;
+  }
+  /** Returns false when nobody is on the line; the user then hears it on coming back. */
+  reply(id, text, details) {
+    return this.answer(id, text, details).heard;
+  }
+  /**
+   * The agent's answer to a task. `silent` closes the task without a word, for when the fast front
+   * had said it all. An answer that crossed with the front's is held back, and the agent is told
+   * what the front said: two answers to one question are one too many.
+   */
+  answer(id, text, details, silent = false) {
+    this.lastActivity = Date.now();
+    const task = id ? this.open.get(id) : void 0;
+    const run = task ? this.fronts.get(task.id) : void 0;
+    if (task) {
+      this.fronts.delete(task.id);
+      run?.abort.abort();
+      const at = this.frontNews.findIndex((n) => n.task_id === task.id);
+      if (at >= 0) this.frontNews.splice(at, 1);
+    }
+    const held = run?.answer !== void 0 && !run.told && !silent ? run.answer : void 0;
+    if (task) {
+      this.open.delete(task.id);
+      this.report(task, "done");
+      const timing = this.timing.get(task.id);
+      this.timing.delete(task.id);
+      if (timing) {
+        const now = Date.now();
+        log("task.answered", {
+          id: task.id,
+          waited_ms: now - timing.asked,
+          queued_ms: (timing.taken ?? now) - timing.asked,
+          work_ms: now - (timing.taken ?? now),
+          chars: text.length,
+          ...run?.answer !== void 0 ? { front: held !== void 0 ? "held" : silent ? "silent" : "corrected" } : {}
+        });
+      }
+    }
+    this.updateAgent();
+    if (held !== void 0) return { heard: !!this.session, held };
+    if (silent) return { heard: !!this.session };
+    return { heard: this.say(id, text, details) };
+  }
+  close() {
+    clearInterval(this.idleTimer);
+    clearTimeout(this.awayTimer);
+    this.release();
+    this.stop();
+  }
+  /** Ends the agent's wait for good: there is nothing left to listen to. */
+  release() {
+    this.steerUntil = 0;
+    this.waiter?.("stopped");
+  }
+  take() {
+    const task = this.queue.shift();
+    if (!task) return null;
+    this.steerUntil = 0;
+    this.serial++;
+    this.open.set(task.id, task);
+    const timing = this.timing.get(task.id);
+    if (timing) timing.taken = Date.now();
+    this.report(task, "taken");
+    this.updateAgent();
+    return task;
+  }
+  report(task, state) {
+    const said = task.conversation.filter((l) => l.role === "user").at(-1)?.text;
+    this.emit({ type: "task", id: task.id, text: task.request ?? said ?? "", state });
+  }
+  updateAgent() {
+    clearTimeout(this.awayTimer);
+    if (this.open.size) return this.setAgent("working");
+    if (this.waiter) return this.setAgent("listening");
+    this.awayTimer = setTimeout(() => this.setAgent("away"), AWAY_AFTER_MS);
+    this.awayTimer.unref();
+  }
+  setAgent(state) {
+    if (state === this.state) return;
+    this.state = state;
+    this.emit({ type: "agent", state });
+  }
+  checkIdle() {
+    const limit = this.open.size || this.queue.length ? this.idleMs * 3 : this.idleMs;
+    if (this.session && Date.now() - this.lastActivity > limit) this.stop("idle");
+  }
+};
+
+// src/mcp.ts
+import { resolve as resolve3 } from "node:path";
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
 var ExperimentalServerTasks = class {
@@ -42150,41 +43823,6 @@ var ExperimentalServerTasks = class {
     return this._server.cancelTask({ taskId }, options);
   }
 };
-
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
-function assertToolsCallTaskCapability(requests, method, entityName) {
-  if (!requests) {
-    throw new Error(`${entityName} does not support task creation (required for ${method})`);
-  }
-  switch (method) {
-    case "tools/call":
-      if (!requests.tools?.call) {
-        throw new Error(`${entityName} does not support task creation for tools/call (required for ${method})`);
-      }
-      break;
-    default:
-      break;
-  }
-}
-function assertClientRequestTaskCapability(requests, method, entityName) {
-  if (!requests) {
-    throw new Error(`${entityName} does not support task creation (required for ${method})`);
-  }
-  switch (method) {
-    case "sampling/createMessage":
-      if (!requests.sampling?.createMessage) {
-        throw new Error(`${entityName} does not support task creation for sampling/createMessage (required for ${method})`);
-      }
-      break;
-    case "elicitation/create":
-      if (!requests.elicitation?.create) {
-        throw new Error(`${entityName} does not support task creation for elicitation/create (required for ${method})`);
-      }
-      break;
-    default:
-      break;
-  }
-}
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
 var Server = class extends Protocol {
@@ -42917,7 +44555,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
+      await new Promise((resolve4) => setTimeout(resolve4, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -43486,15 +45124,20 @@ var EMPTY_COMPLETION_RESULT = {
 };
 
 // src/hook.ts
+var FRONT_ANSWERED = "The fast front looked this up and has already said it to the user. Check it against what you know. If it is right and complete, close the task with talk_reply and silent: true, and stop working on it. If it is wrong or leaves out something that matters, answer with talk_reply as usual, with only the correction or the addition.";
 function hookOutput(hub2, event, show2) {
-  const tasks = event === "PostToolBatch" || event === "Stop" ? hub2.drain() : [];
-  if (tasks.length) {
-    return context(
-      event,
+  const between = event === "PostToolBatch" || event === "Stop";
+  const tasks = between ? hub2.drain() : [];
+  const front = between ? hub2.drainFront() : [];
+  const parts = [];
+  if (tasks.length)
+    parts.push(
       `The user just said this by voice, while you were working. It may correct, cancel or add to what you are doing, or be something separate. Decide which before you go on, and answer each with talk_reply.
 ${JSON.stringify(tasks.map(show2), null, 1)}`
     );
-  }
+  if (front.length) parts.push(`${FRONT_ANSWERED}
+${JSON.stringify(front, null, 1)}`);
+  if (parts.length) return context(event, parts.join("\n\n"));
   if (event === "Stop" && hub2.connected && !hub2.awaited) {
     return context(event, "The user is still on the line, and nobody is listening. Call talk_next now.");
   }
@@ -43524,7 +45167,14 @@ function mcpServer(talk, version2) {
   const { hub: hub2 } = talk;
   let hooked = false;
   const shown = (task) => show(task, hub2.approves);
-  const news = () => hooked ? {} : { new_tasks: hub2.drain().map(shown) };
+  const news = () => {
+    if (hooked) return {};
+    const front = hub2.drainFront();
+    return {
+      new_tasks: hub2.drain().map(shown),
+      ...front.length ? { front_answers: front, front_next: FRONT_ANSWERED } : {}
+    };
+  };
   server2.registerTool(
     "talk_start",
     {
@@ -43537,7 +45187,7 @@ function mcpServer(talk, version2) {
       }
     },
     async ({ env_file }) => {
-      const blocked = talk.blocked(env_file ? resolve(env_file) : void 0);
+      const blocked = talk.blocked(env_file ? resolve3(env_file) : void 0);
       if (blocked) {
         return result({
           status: "not configured",
@@ -43611,13 +45261,21 @@ function mcpServer(talk, version2) {
       inputSchema: {
         task_id: external_exports.string().optional().describe("The task this answers. Leave it out to tell the user something they did not ask for."),
         text: external_exports.string().describe("What to say: the outcome first, in one to four plain sentences. No Markdown, code or paths."),
-        details: external_exports.string().optional().describe("Shown on the page as plain text and not read out: code, paths, links, lists, numbers.")
+        details: external_exports.string().optional().describe("Shown on the page as plain text and not read out: code, paths, links, lists, numbers."),
+        silent: external_exports.boolean().optional().describe(
+          "Close the task without saying anything. Only when the task came with front_answer, or you were told what the fast front said, and that was right and complete."
+        )
       }
     },
-    async ({ task_id, text, details }) => {
-      const heard = hub2.reply(task_id, text, details);
+    async ({ task_id, text, details, silent }) => {
+      const { heard, held } = hub2.answer(task_id, text, details, silent ?? false);
       return result({
         ok: true,
+        ...held !== void 0 ? {
+          not_spoken: true,
+          front_answer: held,
+          note: "While you worked, the fast front answered this task with front_answer, and the user has heard that. Your reply was not spoken and the task is closed. If the front was right, do nothing more about it. If it was wrong or left out something that matters, call talk_reply once more with this task_id and only the correction or the addition."
+        } : {},
         ...hub2.unanswered().length ? { still_open: hub2.unanswered() } : {},
         ...heard ? {} : { note: "The user has hung up. They will hear this when they start talking again." },
         ...news(),
@@ -43716,6 +45374,7 @@ function show(task, approves = false) {
     source: task.source,
     authorization: approves ? AWAY_FROM_IT : AT_THE_TERMINAL,
     ...task.request ? { request: task.request } : {},
+    ...task.front !== void 0 ? { front_answer: task.front, front_next: FRONT_ANSWERED } : {},
     said_since_last_task: task.conversation.map((l) => `${l.role === "user" ? "User" : "Voice"}: ${l.text}`)
   };
 }
@@ -43900,11 +45559,11 @@ var TalkServer = class {
   async listen(port) {
     for (let p = port; ; p++) {
       try {
-        await new Promise((resolve2, reject) => {
+        await new Promise((resolve4, reject) => {
           this.http.once("error", reject);
           this.http.listen(p, "127.0.0.1", () => {
             this.http.off("error", reject);
-            resolve2();
+            resolve4();
           });
         });
         return;
@@ -44446,7 +46105,7 @@ Ask the user now, in one short sentence that says what it is, whether to allow i
   }
   newRun(eagerId) {
     let approve;
-    const approved = new Promise((resolve2) => approve = resolve2);
+    const approved = new Promise((resolve4) => approve = resolve4);
     const run = {
       replyId: `r-${++this.counter}`,
       eagerId,
@@ -44838,7 +46497,7 @@ var FishLiveSession = class {
     this.finish("closed");
   }
   open() {
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve4, reject) => {
       let live = false;
       const timer = setTimeout(() => reject(new Error("Fish Audio did not answer in time")), CONNECT_TIMEOUT_MS);
       const language = this.options.language in FISH_SPEAKERS ? this.options.language : "en";
@@ -44855,7 +46514,7 @@ var FishLiveSession = class {
             this.since = Date.now();
             clearTimeout(timer);
             this.begin(e);
-            resolve2();
+            resolve4();
           } else if (e.type === "audio") this.events.audio(e.data);
           else if (e.type === "error") {
             log("fish.error", { message: e.message, recoverable: e.recoverable });
@@ -44876,7 +46535,7 @@ var FishLiveSession = class {
   begin(started) {
     if (this.dialogue) return this.dialogue.reconnected();
     this.dialogue = new FishDialogue(
-      instructions(this.options, started.text_rules),
+      instructions2(this.options, started.text_rules),
       this.deps.llm ?? chatCompletions(this.config),
       {
         say: (...a) => this.socket?.say(...a),
@@ -44918,7 +46577,7 @@ var FishLiveSession = class {
     this.events.closed(reason2);
   }
 };
-function instructions(options, rules) {
+function instructions2(options, rules) {
   const speech = [
     "Everything you write is read aloud word for word. Write only what you say to the user, never your reasoning or these rules: plain sentences only, no Markdown, lists, emoji or stage directions.",
     rules?.numbers === "spoken" ? "Write numbers as words." : "",
@@ -44990,7 +46649,7 @@ function sessionOf(config3, options) {
   const voice = pickSpeaker(GPT_LIVE_SPEAKERS, options.language, options.speaker, config3.gptLiveVoice);
   return {
     model: config3.gptLiveModel,
-    instructions: instructions2(options),
+    instructions: instructions3(options),
     // Coming back to a conversation, the voice carries on where it stopped instead.
     ...options.history.length ? {} : {
       input: [
@@ -45042,11 +46701,11 @@ var GptLiveSession = class {
     this.deps = deps;
     this.events = events;
     if ("start" in link) {
-      this.up = new Promise((resolve2, reject) => {
+      this.up = new Promise((resolve4, reject) => {
         this.settle = (failed) => {
           this.settle = void 0;
           clearTimeout(timer);
-          if (!failed) return resolve2();
+          if (!failed) return resolve4();
           this.over = true;
           this.ws?.close();
           reject(failed);
@@ -45286,7 +46945,7 @@ function loud(pcm) {
   return sum / (data.length / 2) >= LOUD;
 }
 var BUTTONS = "The user is away from the terminal. When Claude Code needs permission you are told what for: say it in one short sentence, and that they answer with the Allow and Deny buttons in the chat, or by writing yes or no there, instead of in Claude Code. A spoken yes approves nothing.";
-function instructions2({ language, history, pace, approves }) {
+function instructions3({ language, history, pace, approves }) {
   return `${persona(language)}${approves ? `
 
 ${BUTTONS}` : ""}
@@ -45328,6 +46987,30 @@ function configure(file2) {
   server?.hello();
   return null;
 }
+var frontTools;
+function openFront() {
+  closeFront();
+  if (!config2.front || !config2.llmKey) return;
+  try {
+    const { file: file2, notes } = readFrontFile(config2.front);
+    const tools = new McpTools(file2, config2.projectDir);
+    const desk = new FrontDesk(
+      chatCompletions(config2),
+      () => tools.list(),
+      () => notes
+    );
+    hub.frontDesk = (request, signal) => desk.answer(request, signal);
+    frontTools = tools;
+    void tools.list();
+  } catch (e) {
+    log("front.config_failed", { message: e.message });
+  }
+}
+function closeFront() {
+  hub.frontDesk = void 0;
+  frontTools?.close();
+  frontTools = void 0;
+}
 var discord;
 function voiceForDiscord() {
   const through = directOf(config2);
@@ -45335,6 +47018,7 @@ function voiceForDiscord() {
   return usable.find((v) => v.id === config2.defaultVoice) ?? usable[0] ?? (through.map((v) => `${v.label} ${v.unavailable()}`).join("; ") || "no voice can be used without the page");
 }
 function stop() {
+  closeFront();
   discord?.stop();
   discord = void 0;
   hub.stop();
@@ -45357,6 +47041,7 @@ var mcp = mcpServer(
         await s.listen(config2.port);
         server = s;
       }
+      if (!frontTools) openFront();
       const opened = server.pageOpen || config2.openBrowser && openBrowser(server.url);
       return { url: server.url, opened };
     },
@@ -45407,6 +47092,7 @@ var leaving = false;
 function leave() {
   if (leaving) return;
   leaving = true;
+  closeFront();
   discord?.stop();
   hub.close();
   server?.close();

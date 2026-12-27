@@ -43,6 +43,31 @@ Fish Audio Live hears, takes turns and speaks, but something else has to write t
 - Longer work runs in a background fork, so that Claude is free to hear you.
 - For short work, a hook passes on what you say between two tool calls.
 
+### The fast front (experimental)
+
+Every request costs the agent a turn, which takes several seconds even when the answer is one lookup away. A project can give talk2agent a few read-only tools, and then each request goes two ways at once:
+
+- to the agent, as always;
+- to a small model (the one that writes the words for Fish Audio Live, `T2A_LLM_MODEL`) that may call those tools.
+
+When a tool shows the complete answer, the small model says it, typically in two to four seconds. In every other case it passes, which costs nothing, because the agent is already at work. The agent is told what the front said, with the task or between its steps, and either closes the task without a word (`talk_reply` with `silent: true`) or says the correction. An answer of the agent that crosses with the front's is not spoken twice.
+
+To set it up, put a file at `.claude/t2a-front.json` in the project (or point `T2A_FRONT` at one). It has the shape of `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "notes": { "command": "node", "args": ["scripts/notes-mcp.mjs"], "env": { "READ_ONLY": "1" }, "tools": ["search", "show"] }
+  },
+  "notes": "skills/notes/SKILL.md"
+}
+```
+
+- The servers are started by talk2agent, apart from the ones Claude Code runs, in the project folder, when you start talking. They get the environment of their entry, not the keys of the voice providers.
+- `tools` limits a server to the tools named. Without it, all of its tools are offered.
+- `notes` is a text file, relative to this file, that tells the small model how to use the tools. A skill of the project fits.
+- **Give it only tools that cannot change anything.** These calls do not pass Claude Code's permission prompts. The small model is told to look things up only, but a tool that can write will sooner or later be used to.
+
 ## Settings
 
 Environment variables, all optional.
@@ -61,6 +86,7 @@ Environment variables, all optional.
 | `T2A_PORT` | `8890` | The next free port is used if it is taken |
 | `T2A_IDLE_MINUTES` | `10` | |
 | `T2A_OPEN_BROWSER` | `1` | `0` only prints the URL |
+| `T2A_FRONT` | `.claude/t2a-front.json` in the project, if it is there | The tools of [the fast front](#the-fast-front-experimental); `0` for none |
 | `T2A_LOG` | on | Diagnostic log; `0` for none, or a path |
 | `T2A_DISCORD_TOKEN` and others | | [Talking through Discord](discord.md) |
 

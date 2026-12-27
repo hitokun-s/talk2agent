@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { KEY_NAMES } from './config.js';
-import { hookOutput } from './hook.js';
+import { FRONT_ANSWERED, hookOutput } from './hook.js';
 import type { Hub, Task } from './hub.js';
 import { log, logPath } from './log.js';
 
@@ -67,7 +67,14 @@ export function mcpServer(talk: Talk, version: string): McpServer {
    */
   let hooked = false;
   const shown = (task: Task) => show(task, hub.approves);
-  const news = () => (hooked ? {} : { new_tasks: hub.drain().map(shown) });
+  const news = () => {
+    if (hooked) return {};
+    const front = hub.drainFront();
+    return {
+      new_tasks: hub.drain().map(shown),
+      ...(front.length ? { front_answers: front, front_next: FRONT_ANSWERED } : {}),
+    };
+  };
 
   server.registerTool(
     'talk_start',
@@ -188,12 +195,25 @@ export function mcpServer(talk: Talk, version: string): McpServer {
           .string()
           .optional()
           .describe('Shown on the page as plain text and not read out: code, paths, links, lists, numbers.'),
+        silent: z
+          .boolean()
+          .optional()
+          .describe(
+            'Close the task without saying anything. Only when the task came with front_answer, or you were told what the fast front said, and that was right and complete.',
+          ),
       },
     },
-    async ({ task_id, text, details }) => {
-      const heard = hub.reply(task_id, text, details);
+    async ({ task_id, text, details, silent }) => {
+      const { heard, held } = hub.answer(task_id, text, details, silent ?? false);
       return result({
         ok: true,
+        ...(held !== undefined
+          ? {
+              not_spoken: true,
+              front_answer: held,
+              note: 'While you worked, the fast front answered this task with front_answer, and the user has heard that. Your reply was not spoken and the task is closed. If the front was right, do nothing more about it. If it was wrong or left out something that matters, call talk_reply once more with this task_id and only the correction or the addition.',
+            }
+          : {}),
         ...(hub.unanswered().length ? { still_open: hub.unanswered() } : {}),
         ...(heard ? {} : { note: 'The user has hung up. They will hear this when they start talking again.' }),
         ...news(),
@@ -318,6 +338,7 @@ function show(task: Task, approves = false) {
     source: task.source,
     authorization: approves ? AWAY_FROM_IT : AT_THE_TERMINAL,
     ...(task.request ? { request: task.request } : {}),
+    ...(task.front !== undefined ? { front_answer: task.front, front_next: FRONT_ANSWERED } : {}),
     said_since_last_task: task.conversation.map((l) => `${l.role === 'user' ? 'User' : 'Voice'}: ${l.text}`),
   };
 }

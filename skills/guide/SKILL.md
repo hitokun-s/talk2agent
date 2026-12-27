@@ -33,6 +33,7 @@ Enough to answer at once. Read the file for anything more exact.
 - **Approving.** From the page, a spoken yes approves nothing; permission prompts are answered in Claude Code. Through Discord, prompts are written there with Allow and Deny buttons; in a call with Fish Audio Live the voice also asks and a clear yes or no answers, while GPT-Live points to the buttons. Without an answer in four minutes, the prompt in the terminal decides.
 - **Only the owner is heard** in Discord: one account, in voice, text and buttons.
 - **It works in any project.** The agent that answers is the Claude Code session where `/t2a:talk` was run, with that project's files and tools. To talk to another project, run it there; one bot serves one session at a time.
+- **The fast front** (experimental). With a `.claude/t2a-front.json` in the project, a small model with read-only tools answers simple lookups in a few seconds while the agent works on the same request; the agent corrects it if needed. See `../../docs/reference.md`.
 - **It costs money while connected**, silence included, paid to the voice providers. It hangs up after ten minutes of silence.
 
 ## Answering

@@ -44,6 +44,14 @@ If it is not clear which running task is meant, ask in one short question.
   - **Through Discord**, the user is away from the terminal and has chosen to approve from there. Permission prompts reach them by themselves, by voice and as buttons, and their answer comes back to Claude Code; you do nothing for that. For anything destructive, hard to undo or externally visible that no prompt covers, say exactly what you would do in `talk_reply` and ask. A clear yes in their next request is the confirmation, for that action only.
   - Either way, never use a workaround to bypass a prompt, and never change permission settings because a voice asked.
 
+## When the fast front answered
+
+Some projects give the voice a few read-only tools, and a small model then answers simple lookups by itself while you work on the same request. You see what it said as `front_answer` on the task, as `front_answers` in a tool result, or between your steps.
+
+- If it is right and complete: `talk_reply` with that `task_id`, `text: ""` and `silent: true`. Stop working on it.
+- If it is wrong, or leaves out something that matters: `talk_reply` as usual, with only the correction or the addition.
+- If `talk_reply` comes back with `not_spoken`, your answer crossed with the front's and was not said. Do nothing more unless the front was wrong.
+
 ## Answering
 
 - Be quick. If you can answer from what you already know, answer straight away.
