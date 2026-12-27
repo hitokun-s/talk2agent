@@ -18,6 +18,12 @@
       "title": "Fish Audio API key",
       "description": "Only for Fish Audio Live. Leave empty to use FISH_API_KEY from your environment.",
       "sensitive": true
+    },
+    "discord_token": {
+      "type": "string",
+      "title": "Discord bot token",
+      "description": "Only for talking through Discord from your phone. Leave empty to go without, or to use T2A_DISCORD_TOKEN from your environment.",
+      "sensitive": true
     }
   },
   "mcpServers": {
@@ -26,7 +32,8 @@
       "args": ["${CLAUDE_PLUGIN_ROOT}/dist/server.mjs"],
       "env": {
         "T2A_OPENAI_API_KEY": "${user_config.openai_api_key}",
-        "T2A_FISH_API_KEY": "${user_config.fish_api_key}"
+        "T2A_FISH_API_KEY": "${user_config.fish_api_key}",
+        "T2A_DISCORD_TOKEN": "${user_config.discord_token}"
       },
       "timeout": 28800000
     }

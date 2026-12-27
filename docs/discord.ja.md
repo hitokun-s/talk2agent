@@ -12,10 +12,9 @@ Claude Code は自分の PC で動かしたままにします。Discord アプ�
 
 Node.js 22.12 以降と、音声が talk2agent を通る声、つまり **Fish Audio Live 3** が必要です。GPT-Live はブラウザの中で動くので、ここではまだ使えません。
 
-1. **Discord のライブラリを入れる。** bot を使わない人に負担をかけないよう、任意の依存にしてあります。talk2agent のフォルダで `npm install`。
-2. **bot を作る。** [Discord Developer Portal](https://discord.com/developers/applications) で **New Application** を押します。**Bot** のページで **Reset Token** を押してトークンをコピーします。同じページで **Message Content Intent** をオンにします。オフのままだと、bot はダイレクトメッセージと自分宛てのメンションしか読めません。
-3. **トークンを talk2agent に渡す。** シェルで `T2A_DISCORD_TOKEN` を設定するか、`T2A_ENV_FILE` で指した `.env` ファイルに書きます。チャットには貼らないでください。
-4. **bot をサーバーに入れる。** 自分だけの非公開サーバーが向いています。Discord で **+** を押して作ります。そのあと Claude Code で `/t2a:talk` を実行します。bot がどのサーバーにもいない間は、Claude が招待リンクを出すので、開いて自分のサーバーを選びます。
+1. **bot を作る。** [Discord Developer Portal](https://discord.com/developers/applications) で **New Application** を押します。**Bot** のページで **Reset Token** を押してトークンをコピーします。同じページで **Message Content Intent** をオンにします。オフのままだと、bot はダイレクトメッセージと自分宛てのメンションしか読めません。
+2. **トークンを talk2agent に渡す。** Claude Code で `/plugin` を開いて t2a を選び、**Discord bot token** の欄に入れて、Claude Code を再起動します。または、シェルで `T2A_DISCORD_TOKEN` を設定するか、`T2A_ENV_FILE` で指した `.env` ファイルに書きます。チャットには貼らないでください。
+3. **bot をサーバーに入れる。** 自分だけの非公開サーバーが向いています。Discord で **+** を押して作ります。そのあと Claude Code で `/t2a:talk` を実行します。bot がどのサーバーにもいない間は、Claude が招待リンクを出すので、開いて自分のサーバーを選びます。
 
 ## 話す
 

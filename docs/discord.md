@@ -12,10 +12,9 @@ Only you are heard. The bot listens to one Discord account, its owner's, in voic
 
 You need Node.js 22.12 or later, and a voice whose audio can pass through talk2agent: **Fish Audio Live 3**. GPT-Live runs in the browser and cannot be used here yet.
 
-1. **Install the Discord libraries.** They are optional, so that nobody without a bot pays for them. In the talk2agent folder: `npm install`.
-2. **Create the bot.** In the [Discord Developer Portal](https://discord.com/developers/applications), press **New Application**. On its **Bot** page, press **Reset Token** and copy the token. On the same page, turn on **Message Content Intent**; without it the bot only reads direct messages and messages that mention it.
-3. **Give talk2agent the token.** Set `T2A_DISCORD_TOKEN` in your shell, or in a `.env` file named by `T2A_ENV_FILE`. Never paste it into a chat.
-4. **Add the bot to a server.** A private server with only you in it is the right place: in Discord, press **+** and create one. Then run `/t2a:talk` in Claude Code. While the bot is in no server, Claude gives you an invite link; open it and pick your server.
+1. **Create the bot.** In the [Discord Developer Portal](https://discord.com/developers/applications), press **New Application**. On its **Bot** page, press **Reset Token** and copy the token. On the same page, turn on **Message Content Intent**; without it the bot only reads direct messages and messages that mention it.
+2. **Give talk2agent the token.** In Claude Code, open `/plugin`, choose t2a, and fill in **Discord bot token**; then restart Claude Code. Or set `T2A_DISCORD_TOKEN` in your shell, or in a `.env` file named by `T2A_ENV_FILE`. Never paste it into a chat.
+3. **Add the bot to a server.** A private server with only you in it is the right place: in Discord, press **+** and create one. Then run `/t2a:talk` in Claude Code. While the bot is in no server, Claude gives you an invite link; open it and pick your server.
 
 ## Talk
 
