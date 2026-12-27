@@ -34143,7 +34143,7 @@ var StdioServerTransport = class {
 // package.json
 var package_default = {
   name: "talk2agent",
-  version: "0.4.0",
+  version: "0.4.1",
   description: "A speech-to-speech model + Claude Code. Talk, out loud, to the session you already have open.",
   type: "module",
   license: "MIT",
@@ -34176,6 +34176,11 @@ var package_default = {
     "gpt-live",
     "fish-audio"
   ],
+  dependencies: {
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.29.0",
+    opusscript: "^0.1.1"
+  },
   devDependencies: {
     "@biomejs/biome": "2.6.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -34187,11 +34192,6 @@ var package_default = {
     vitest: "^5.1.2",
     ws: "^8.23.3",
     zod: "^4.6.7"
-  },
-  optionalDependencies: {
-    "@discordjs/voice": "^0.19.2",
-    "discord.js": "^14.29.0",
-    opusscript: "^0.1.1"
   }
 };
 
@@ -34770,7 +34770,7 @@ var Port = class {
       this.decoder = await opusDecoder();
     } catch (e) {
       throw new Error(
-        `The Discord libraries are missing (${e.message.split("\n")[0]}). Run "npm install" in the talk2agent folder; they are optional dependencies, and @discordjs/voice needs Node.js 22.12 or later.`
+        `The Discord libraries are missing (${e.message.split("\n")[0]}). Run "npm install" in the plugin's folder; @discordjs/voice needs Node.js 22.12 or later.`
       );
     }
     let reads = true;

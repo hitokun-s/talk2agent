@@ -19,7 +19,7 @@ type VoiceLib = typeof import('@discordjs/voice');
 
 /**
  * The real Discord: a bot that logs in with `token`, and that listens to one user. The libraries
- * are optional dependencies and are loaded here, so that nobody without a bot pays for them.
+ * are outside the bundle and are loaded only here, so that nobody without a bot loads them.
  */
 export function discordPort(token: string, user?: string): DiscordPort {
   return new Port(token, user);
@@ -50,7 +50,7 @@ class Port implements DiscordPort {
       this.decoder = await opusDecoder();
     } catch (e) {
       throw new Error(
-        `The Discord libraries are missing (${(e as Error).message.split('\n')[0]}). Run "npm install" in the talk2agent folder; they are optional dependencies, and @discordjs/voice needs Node.js 22.12 or later.`,
+        `The Discord libraries are missing (${(e as Error).message.split('\n')[0]}). Run "npm install" in the plugin's folder; @discordjs/voice needs Node.js 22.12 or later.`,
       );
     }
     let reads = true;

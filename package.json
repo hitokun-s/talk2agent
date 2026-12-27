@@ -1,6 +1,6 @@
 {
   "name": "talk2agent",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "A speech-to-speech model + Claude Code. Talk, out loud, to the session you already have open.",
   "type": "module",
   "license": "MIT",
@@ -33,6 +33,11 @@
     "gpt-live",
     "fish-audio"
   ],
+  "dependencies": {
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.29.0",
+    "opusscript": "^0.1.1"
+  },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -44,10 +49,5 @@
     "vitest": "^5.1.2",
     "ws": "^8.23.3",
     "zod": "^4.6.7"
-  },
-  "optionalDependencies": {
-    "@discordjs/voice": "^0.19.2",
-    "discord.js": "^14.29.0",
-    "opusscript": "^0.1.1"
   }
 }
