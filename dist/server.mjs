@@ -34143,7 +34143,7 @@ var StdioServerTransport = class {
 // package.json
 var package_default = {
   name: "talk2agent",
-  version: "0.4.0",
+  version: "0.4.1",
   description: "A speech-to-speech model + Claude Code. Talk, out loud, to the session you already have open.",
   type: "module",
   license: "MIT",
@@ -34176,6 +34176,11 @@ var package_default = {
     "gpt-live",
     "fish-audio"
   ],
+  dependencies: {
+    "@discordjs/voice": "^0.19.2",
+    "discord.js": "^14.29.0",
+    opusscript: "^0.1.1"
+  },
   devDependencies: {
     "@biomejs/biome": "2.6.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -34187,11 +34192,6 @@ var package_default = {
     vitest: "^5.1.2",
     ws: "^8.23.3",
     zod: "^4.6.7"
-  },
-  optionalDependencies: {
-    "@discordjs/voice": "^0.19.2",
-    "discord.js": "^14.29.0",
-    opusscript: "^0.1.1"
   }
 };
 
@@ -34773,7 +34773,7 @@ var Port = class {
       this.decoder = await opusDecoder();
     } catch (e) {
       throw new Error(
-        `The Discord libraries are missing (${e.message.split("\n")[0]}). Run "npm install" in the talk2agent folder; they are optional dependencies, and @discordjs/voice needs Node.js 22.12 or later.`
+        `The Discord libraries are missing (${e.message.split("\n")[0]}). Run "npm install" in the plugin's folder; @discordjs/voice needs Node.js 22.12 or later.`
       );
     }
     let reads = true;
@@ -44961,6 +44961,12 @@ var WS_API = "wss://api.openai.com/v1/live/sessions";
 var TRANSCRIPT_LAG_MS = 400;
 var MAX_WAIT_MS = 3e3;
 var ATTACH_TRIES = 3;
+var START_TIMEOUT_MS = 15e3;
+var MIC_TICK_MS = 40;
+var BYTES_PER_MS = SAMPLE_RATE * 2 / 1e3;
+var BARGE_MS = 160;
+var BARGE_GAP_MS = 300;
+var LOUD = 500;
 var realDeps = {
   fetch: (...a) => fetch(...a),
   openSocket: (url2, headers) => new wrapper_default(url2, { headers })
@@ -44976,50 +44982,89 @@ function gptLive(config3, deps = realDeps) {
     connect: (options, events) => connect(config3, deps, options, events)
   };
 }
-async function connect(config3, deps, options, events) {
+function gptLiveDirect(config3, deps = realDeps) {
+  return {
+    ...gptLive(config3, deps),
+    transport: "pcm",
+    connect: (options, events) => connectDirect(config3, deps, options, events)
+  };
+}
+function sessionOf(config3, options) {
   const voice = pickSpeaker(GPT_LIVE_SPEAKERS, options.language, options.speaker, config3.gptLiveVoice);
+  return {
+    model: config3.gptLiveModel,
+    instructions: instructions2(options),
+    // Coming back to a conversation, the voice carries on where it stopped instead.
+    ...options.history.length ? {} : {
+      input: [
+        {
+          type: "message",
+          role: "developer",
+          content: [{ type: "input_text", text: greeting(options.language) }]
+        }
+      ]
+    },
+    delegation: { type: "client" },
+    ...voice ? { audio: { output: { voice } } } : {}
+  };
+}
+async function connect(config3, deps, options, events) {
+  const session = sessionOf(config3, options);
   const res = await deps.fetch(API, {
     method: "POST",
     headers: { Authorization: `Bearer ${config3.openaiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      session: {
-        model: config3.gptLiveModel,
-        instructions: instructions2(options),
-        // Coming back to a conversation, the voice carries on where it stopped instead.
-        ...options.history.length ? {} : {
-          input: [
-            {
-              type: "message",
-              role: "developer",
-              content: [{ type: "input_text", text: greeting(options.language) }]
-            }
-          ]
-        },
-        delegation: { type: "client" },
-        ...voice ? { audio: { output: { voice } } } : {}
-      },
-      transport: { type: "webrtc", sdp: options.sdp }
-    }),
+    body: JSON.stringify({ session, transport: { type: "webrtc", sdp: options.sdp } }),
     signal: AbortSignal.timeout(3e4)
   });
-  log("gpt-live.create", { status: res.status, model: config3.gptLiveModel, voice, greeting: !options.history.length });
+  log("gpt-live.create", {
+    status: res.status,
+    model: session.model,
+    voice: session.audio?.output.voice,
+    greeting: !options.history.length
+  });
   if (!res.ok) throw new Error(`OpenAI refused the session (HTTP ${res.status}): ${await reason(res)}`);
   const created = await res.json();
-  return new GptLiveSession(config3.openaiKey, deps, created.session.id, created.transport.sdp, events);
+  return new GptLiveSession(config3.openaiKey, deps, events, { id: created.session.id, answer: created.transport.sdp });
+}
+async function connectDirect(config3, deps, options, events) {
+  const session = sessionOf(config3, options);
+  log("gpt-live.start", {
+    model: session.model,
+    voice: session.audio?.output.voice,
+    greeting: !options.history.length
+  });
+  const live = new GptLiveSession(config3.openaiKey, deps, events, {
+    start: { ...session, audio: { ...session.audio, format: { type: "audio/pcm", rate: SAMPLE_RATE } } }
+  });
+  await live.up;
+  return live;
 }
 var GptLiveSession = class {
-  constructor(key, deps, id, answer, events) {
+  constructor(key, deps, events, link) {
     this.key = key;
     this.deps = deps;
-    this.id = id;
-    this.answer = answer;
     this.events = events;
-    this.attach();
+    if ("start" in link) {
+      this.up = new Promise((resolve2, reject) => {
+        this.settle = (failed) => {
+          this.settle = void 0;
+          clearTimeout(timer);
+          if (!failed) return resolve2();
+          this.over = true;
+          this.ws?.close();
+          reject(failed);
+        };
+        const timer = setTimeout(() => this.settle?.(new Error("GPT-Live did not answer in time")), START_TIMEOUT_MS);
+      });
+      this.begin(link.start);
+    } else {
+      this.answer = link.answer;
+      this.up = Promise.resolve();
+      this.attach(link.id);
+    }
   }
   key;
   deps;
-  id;
-  answer;
   events;
   ws;
   unsent = [];
@@ -45032,6 +45077,38 @@ var GptLiveSession = class {
   started = false;
   closing = false;
   over = false;
+  /** Whether events can be sent: the sideband is open, or OpenAI has started the session. */
+  live = false;
+  /** `webrtc` transport only: the SDP answer for the browser. */
+  answer;
+  /** Settles when the session can be used. Never rejects beside a WebRTC call, which is up already. */
+  up;
+  settle;
+  /** Microphone audio that has not been sent yet. */
+  mic = [];
+  pacer;
+  /** How much loud input came without a pause, and when the last of it did. */
+  loudMs = 0;
+  loudAt = 0;
+  /** When what was handed on for playback will have been heard, at the latest. */
+  playingUntil = 0;
+  /** The user talked over the voice and has not paused since: what still comes belongs to what was cut. */
+  cut = false;
+  /** `pcm` transport only: 24 kHz mono s16le from the microphone. */
+  audioIn(pcm) {
+    if (!this.pacer || this.over) return;
+    this.mic.push(Buffer.from(pcm));
+    const now = Date.now();
+    if (now - this.loudAt > BARGE_GAP_MS) this.loudMs = 0;
+    if (!loud(pcm)) return;
+    this.loudAt = now;
+    this.loudMs += pcm.length / BYTES_PER_MS;
+    if (this.loudMs >= BARGE_MS && now < this.playingUntil) {
+      this.playingUntil = 0;
+      this.cut = true;
+      this.events.flush();
+    }
+  }
   note(text, taskId) {
     this.append("session.thinking.append", text, taskId);
   }
@@ -45055,17 +45132,64 @@ var GptLiveSession = class {
   send(event) {
     if (this.over) return;
     const data = JSON.stringify({ event_id: `t2a_${randomUUID()}`, ...event });
-    if (this.ws?.readyState === wrapper_default.OPEN) this.ws.send(data);
+    if (this.live && this.ws?.readyState === wrapper_default.OPEN) this.ws.send(data);
     else this.unsent.push(data);
   }
-  attach() {
+  /** The call itself: this socket carries the audio as well, and cannot be opened a second time. */
+  begin(session) {
+    const ws = this.deps.openSocket(WS_API, { Authorization: `Bearer ${this.key}` });
+    this.ws = ws;
+    ws.on("open", () => ws.send(JSON.stringify({ type: "session.start", event_id: `t2a_${randomUUID()}`, session })));
+    ws.on("message", (raw) => this.receive(String(raw)));
+    ws.on("error", (e) => {
+      log("gpt-live.socket_error", { message: e.message });
+      if (this.settle) this.settle(new Error(`Could not reach GPT-Live: ${e.message}`));
+      else if (!this.over) this.events.error(`Lost the link to GPT-Live: ${e.message}`);
+    });
+    ws.on("close", (code) => {
+      log("gpt-live.socket_closed", { code, over: this.over });
+      if (this.settle) this.settle(new Error(`GPT-Live closed the connection (code ${code})`));
+      else this.finish("connection lost");
+    });
+  }
+  begun() {
+    if (this.live || this.over) return;
+    log("gpt-live.started");
+    this.live = true;
+    for (const data of this.unsent.splice(0)) this.ws?.send(data);
+    this.pacer = setInterval(() => this.sendMic(), MIC_TICK_MS);
+    this.pacer.unref();
+    this.settle?.();
+    this.ready();
+  }
+  /** What came from the microphone since the last tick, or as much silence: Discord sends nothing while nobody talks. */
+  sendMic() {
+    let audio = this.mic.length ? Buffer.concat(this.mic) : Buffer.alloc(MIC_TICK_MS * BYTES_PER_MS);
+    this.mic = [];
+    if (audio.length % 2) {
+      this.mic.push(audio.subarray(audio.length - 1));
+      audio = audio.subarray(0, audio.length - 1);
+    }
+    if (audio.length && this.ws?.readyState === wrapper_default.OPEN)
+      this.ws.send(JSON.stringify({ type: "session.input_audio.append", audio: audio.toString("base64") }));
+  }
+  heard(delta) {
+    const pcm = Buffer.from(delta, "base64");
+    const now = Date.now();
+    if (this.cut && now - this.loudAt <= BARGE_GAP_MS) return;
+    this.cut = false;
+    this.playingUntil = Math.max(now, this.playingUntil) + pcm.length / BYTES_PER_MS;
+    this.events.audio(pcm);
+  }
+  attach(id) {
     this.attempts++;
-    const ws = this.deps.openSocket(`${WS_API}/${encodeURIComponent(this.id)}/attach`, {
+    const ws = this.deps.openSocket(`${WS_API}/${encodeURIComponent(id)}/attach`, {
       Authorization: `Bearer ${this.key}`
     });
     this.ws = ws;
     ws.on("open", () => {
       log("gpt-live.attached", { attempt: this.attempts });
+      this.live = true;
       for (const data of this.unsent.splice(0)) ws.send(data);
       this.ready();
     });
@@ -45078,7 +45202,8 @@ var GptLiveSession = class {
       log("gpt-live.socket_closed", { code, over: this.over });
       if (this.over) return;
       if (this.attempts >= ATTACH_TRIES) return this.finish("connection lost");
-      setTimeout(() => !this.over && this.attach(), 300 * this.attempts).unref();
+      this.live = false;
+      setTimeout(() => !this.over && this.attach(id), 300 * this.attempts).unref();
     });
   }
   ready() {
@@ -45095,6 +45220,10 @@ var GptLiveSession = class {
     this.attempts = 0;
     this.count(e);
     switch (e.type) {
+      case "session.started":
+        return this.begun();
+      case "session.output_audio.delta":
+        return this.heard(e.delta ?? "");
       case "session.input_transcript.delta":
         return this.events.transcript("user", e.delta ?? "");
       case "session.output_transcript.delta":
@@ -45105,6 +45234,8 @@ var GptLiveSession = class {
       case "session.usage.updated":
         return this.events.usage(e.usage?.seconds ?? 0);
       case "error":
+        if (this.settle)
+          return this.settle(new Error(`OpenAI refused the session: ${e.error?.message ?? "no reason given"}`));
         return this.events.error(e.error?.message ?? "GPT-Live reported an error");
       case "session.closed":
         if (e.usage?.seconds) this.events.usage(e.usage.seconds);
@@ -45145,12 +45276,23 @@ var GptLiveSession = class {
     if (this.closing) why = "closed";
     log("gpt-live.finished", { why, events: this.events_seen });
     clearTimeout(this.timer);
+    clearInterval(this.pacer);
     this.ws?.close();
     this.events.closed(why);
   }
 };
-function instructions2({ language, history, pace }) {
-  return `${persona(language)}
+function loud(pcm) {
+  const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.length - pcm.length % 2);
+  if (!data.length) return false;
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 2) sum += Math.abs(data.readInt16LE(i));
+  return sum / (data.length / 2) >= LOUD;
+}
+var BUTTONS = "The user is away from the terminal. When Claude Code needs permission you are told what for: say it in one short sentence, and that they answer with the Allow and Deny buttons in the chat, or by writing yes or no there, instead of in Claude Code. A spoken yes approves nothing.";
+function instructions2({ language, history, pace, approves }) {
+  return `${persona(language)}${approves ? `
+
+${BUTTONS}` : ""}
 
 Backchannel policy: Use moderate backchannels. Acknowledge naturally without competing with the main response.
 
@@ -45167,6 +45309,7 @@ While the backend works, acknowledge in a few words and then stay quiet, or keep
 
 // src/main.ts
 var voicesOf = (c) => [gptLive(c), fishLive(c)];
+var directOf = (c) => [gptLiveDirect(c), fishLive(c)];
 var server;
 var config2;
 try {
@@ -45190,7 +45333,7 @@ function configure(file2) {
 }
 var discord;
 function voiceForDiscord() {
-  const through = voices.filter((v) => v.transport === "pcm");
+  const through = directOf(config2);
   const usable = through.filter((v) => !v.unavailable());
   return usable.find((v) => v.id === config2.defaultVoice) ?? usable[0] ?? (through.map((v) => `${v.label} ${v.unavailable()}`).join("; ") || "no voice can be used without the page");
 }
