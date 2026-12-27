@@ -59,6 +59,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile?: strin
   const openaiKey = get('T2A_OPENAI_API_KEY', 'OPENAI_API_KEY');
   const llmBaseUrl = (get('T2A_LLM_BASE_URL') ?? OPENAI_BASE).replace(/\/+$/, '');
   const onOpenAI = llmBaseUrl === OPENAI_BASE;
+  const discordToken = get('T2A_DISCORD_TOKEN', 'DISCORD_BOT_TOKEN');
+  const open = get('T2A_OPEN_BROWSER');
   return {
     openaiKey,
     fishKey: get('T2A_FISH_API_KEY', 'FISH_API_KEY', 'FISH_AUDIO_API_KEY'),
@@ -72,12 +74,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile?: strin
     gptLiveVoice: get('T2A_GPT_LIVE_VOICE'),
     fishVoice: get('T2A_FISH_VOICE'),
     defaultVoice: get('T2A_VOICE'),
-    discordToken: get('T2A_DISCORD_TOKEN', 'DISCORD_BOT_TOKEN'),
+    discordToken,
     discordUser: get('T2A_DISCORD_USER'),
     language: /^[a-z]{2,3}$/.test(get('T2A_LANGUAGE') ?? '') ? get('T2A_LANGUAGE')! : systemLanguage(env),
     pace: toPace(get('T2A_PACE')),
     port: number(get('T2A_PORT'), 8890),
-    openBrowser: get('T2A_OPEN_BROWSER') !== '0',
+    // Who set up Discord talks from there: a tab that opens on every start is in their way.
+    openBrowser: open ? open !== '0' : !discordToken,
     front: frontFile(get('T2A_FRONT'), env),
     projectDir: projectDir(env),
     idleMinutes: number(get('T2A_IDLE_MINUTES'), 10),

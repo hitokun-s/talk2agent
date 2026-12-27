@@ -34871,6 +34871,8 @@ function loadConfig(env = process.env, envFile2) {
   const openaiKey = get("T2A_OPENAI_API_KEY", "OPENAI_API_KEY");
   const llmBaseUrl = (get("T2A_LLM_BASE_URL") ?? OPENAI_BASE).replace(/\/+$/, "");
   const onOpenAI = llmBaseUrl === OPENAI_BASE;
+  const discordToken = get("T2A_DISCORD_TOKEN", "DISCORD_BOT_TOKEN");
+  const open2 = get("T2A_OPEN_BROWSER");
   return {
     openaiKey,
     fishKey: get("T2A_FISH_API_KEY", "FISH_API_KEY", "FISH_AUDIO_API_KEY"),
@@ -34884,12 +34886,13 @@ function loadConfig(env = process.env, envFile2) {
     gptLiveVoice: get("T2A_GPT_LIVE_VOICE"),
     fishVoice: get("T2A_FISH_VOICE"),
     defaultVoice: get("T2A_VOICE"),
-    discordToken: get("T2A_DISCORD_TOKEN", "DISCORD_BOT_TOKEN"),
+    discordToken,
     discordUser: get("T2A_DISCORD_USER"),
     language: /^[a-z]{2,3}$/.test(get("T2A_LANGUAGE") ?? "") ? get("T2A_LANGUAGE") : systemLanguage(env),
     pace: toPace(get("T2A_PACE")),
     port: number4(get("T2A_PORT"), 8890),
-    openBrowser: get("T2A_OPEN_BROWSER") !== "0",
+    // Who set up Discord talks from there: a tab that opens on every start is in their way.
+    openBrowser: open2 ? open2 !== "0" : !discordToken,
     front: frontFile(get("T2A_FRONT"), env),
     projectDir: projectDir(env),
     idleMinutes: number4(get("T2A_IDLE_MINUTES"), 10)
@@ -45247,7 +45250,7 @@ function mcpServer(talk, version2) {
         ...discord2 ? { discord: discord2 } : {},
         ...talk.envFile() ? { keys_from: talk.envFile() } : {},
         ...logPath() ? { log: logPath() } : {},
-        next: `${opened ? "Tell the user the page is open and to press Start." : "Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port)."}${discord2 ? ` ${discordNext(discord2)}` : ""} Then call talk_next.`
+        next: `${opened ? "Tell the user the page is open and to press Start." : discord2 && !discord2.error ? "The page was not opened, because Discord is set up; mention in a few words that this URL is there for talking from a browser instead." : "Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port)."}${discord2 ? ` ${discordNext(discord2)}` : ""} Then call talk_next.`
       });
     }
   );

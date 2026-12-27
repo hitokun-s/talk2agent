@@ -86,7 +86,7 @@ Environment variables, all optional.
 | `T2A_LLM_EFFORT` | `none` on OpenAI | Sent as `reasoning_effort` |
 | `T2A_PORT` | `8890` | The next free port is used if it is taken |
 | `T2A_IDLE_MINUTES` | `10` | |
-| `T2A_OPEN_BROWSER` | `1` | `0` only prints the URL |
+| `T2A_OPEN_BROWSER` | `1`, or `0` with a Discord bot token | `0` only prints the URL; `1` opens the page |
 | `T2A_FRONT` | `.claude/t2a-front.json` in the project, if it is there | The tools of [the fast front](#the-fast-front-experimental); `0` for none |
 | `T2A_LOG` | on | Diagnostic log; `0` for none, or a path |
 | `T2A_DISCORD_TOKEN` and others | | [Talking through Discord](discord.md) |
