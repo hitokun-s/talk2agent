@@ -34143,7 +34143,7 @@ var StdioServerTransport = class {
 // package.json
 var package_default = {
   name: "talk2agent",
-  version: "0.3.0",
+  version: "0.4.0",
   description: "A speech-to-speech model + Claude Code. Talk, out loud, to the session you already have open.",
   type: "module",
   license: "MIT",
