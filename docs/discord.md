@@ -32,6 +32,16 @@ After ten minutes of silence the bot hangs up by itself, so that a forgotten cal
 | Work without a call | Write to the bot in a direct message. The answer comes back there |
 | Answer a permission prompt | Press **Allow** or **Deny**, write `yes` or `no`, or say it |
 
+## The page and Discord together
+
+Discord is an addition, not a mode. Without `T2A_DISCORD_TOKEN`, nothing changes: `/t2a:talk` opens the page and Discord is never contacted. With the token, `/t2a:talk` opens the page and brings the bot online, and you talk from whichever you like.
+
+- **One call at a time.** Starting a call in one place ends the call in the other.
+- **Voices.** The page offers GPT-Live and Fish Audio Live; Discord only Fish Audio Live.
+- **A spoken yes** approves only in a call through Discord. From the page it approves nothing, as before.
+- **The buttons** are written to Discord whenever the bot is online, also while you talk through the page.
+- **Discord only.** Set `T2A_OPEN_BROWSER=0` and the page is not opened; its URL is only printed.
+
 ## Permission, away from the terminal
 
 From the page, a spoken yes never approves anything: you are at the computer, and the prompt in Claude Code is in front of you. Through Discord you are not, so talk2agent passes the prompt on and takes your answer:

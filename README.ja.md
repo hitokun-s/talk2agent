@@ -37,6 +37,6 @@ Claude Code と Node.js 20 以上を用意し、Claude Code でプラグイン�
 
 ## スマホから
 
-Claude Code を家の PC で動かしたまま、Discord 経由で話せます。ボイスチャンネルに入ると bot が入ってきます。文字で頼むこと、結果を読むこと、権限の確認にボタンや声で答えることもできます。[Discord の設定](docs/discord.ja.md)。
+Claude Code を家の PC で動かしたまま、Discord 経由で話せます。ボイスチャンネルに入ると bot が入ってきます。文字で頼むこと、結果を読むこと、権限の確認にボタンや声で答えることもできます。Discord は追加の入口で、bot のトークンがなければ今までと変わらず、あればページと Discord の両方が使えます。[Discord の設定](docs/discord.ja.md)。
 
 [音声モデル・設定・トラブルシューティング](docs/reference.ja.md) · [Discord](docs/discord.ja.md) · [MIT ライセンス](LICENSE)

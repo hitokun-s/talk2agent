@@ -37,6 +37,6 @@ The page and voice alert you when Claude Code needs permission. **Approve or den
 
 ## From your phone
 
-Leave Claude Code running at home and talk to it through Discord: join a voice channel and a bot joins you. You can also type, read results, and answer permission prompts there, by button or by voice. [Set up Discord](docs/discord.md).
+Leave Claude Code running at home and talk to it through Discord: join a voice channel and a bot joins you. You can also type, read results, and answer permission prompts there, by button or by voice. It is an addition: without a bot token nothing changes, and with one the page and Discord both work. [Set up Discord](docs/discord.md).
 
 [Voices, settings and troubleshooting](docs/reference.md) · [Discord](docs/discord.md) · [Development](docs/reference.md#development) · [MIT license](LICENSE)
