@@ -24,6 +24,8 @@ export interface Config {
   pace: Pace;
   port: number;
   openBrowser: boolean;
+  /** Through Discord with GPT-Live: whether talking over the voice cuts what it was about to say. */
+  bargeIn: boolean;
   /** `T2A_FRONT`: the file that lists what the fast front may look things up with, set by the user. */
   front?: string;
   /** The file a project keeps for the fast front. It starts programs, so it is only used after the user agreed. */
@@ -83,6 +85,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, envFile?: strin
     port: number(get('T2A_PORT'), 8890),
     // Who set up Discord talks from there: a tab that opens on every start is in their way.
     openBrowser: open ? open !== '0' : !discordToken,
+    bargeIn: get('T2A_BARGE_IN') !== '0',
     ...frontFiles(get('T2A_FRONT'), env),
     projectDir: projectDir(env),
     idleMinutes: number(get('T2A_IDLE_MINUTES'), 10),

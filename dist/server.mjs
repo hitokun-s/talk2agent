@@ -34697,7 +34697,7 @@ var StdioServerTransport = class {
 // package.json
 var package_default = {
   name: "talk2agent",
-  version: "0.4.2",
+  version: "0.4.3",
   description: "A speech-to-speech model + Claude Code. Talk, out loud, to the session you already have open.",
   type: "module",
   license: "MIT",
@@ -34893,6 +34893,7 @@ function loadConfig(env = process.env, envFile2) {
     port: number4(get("T2A_PORT"), 8890),
     // Who set up Discord talks from there: a tab that opens on every start is in their way.
     openBrowser: open2 ? open2 !== "0" : !discordToken,
+    bargeIn: get("T2A_BARGE_IN") !== "0",
     ...frontFiles(get("T2A_FRONT"), env),
     projectDir: projectDir(env),
     idleMinutes: number4(get("T2A_IDLE_MINUTES"), 10)
@@ -46705,9 +46706,13 @@ var ATTACH_TRIES = 3;
 var START_TIMEOUT_MS = 15e3;
 var MIC_TICK_MS = 40;
 var BYTES_PER_MS = SAMPLE_RATE * 2 / 1e3;
-var BARGE_MS = 160;
+var BARGE_MS = 400;
 var BARGE_GAP_MS = 300;
 var LOUD = 500;
+var OVER_NOISE = 3;
+var NOISE_UP = 5e-3;
+var NOISE_DOWN = 0.2;
+var CUT_MAX_MS = 1500;
 var realDeps = {
   fetch: (...a) => fetch(...a),
   openSocket: (url2, headers) => new wrapper_default(url2, { headers })
@@ -46774,17 +46779,22 @@ async function connectDirect(config3, deps, options, events) {
     voice: session.audio?.output.voice,
     greeting: !options.history.length
   });
-  const live = new GptLiveSession(config3.openaiKey, deps, events, {
-    start: { ...session, audio: { ...session.audio, format: { type: "audio/pcm", rate: SAMPLE_RATE } } }
-  });
+  const live = new GptLiveSession(
+    config3.openaiKey,
+    deps,
+    events,
+    { start: { ...session, audio: { ...session.audio, format: { type: "audio/pcm", rate: SAMPLE_RATE } } } },
+    config3.bargeIn
+  );
   await live.up;
   return live;
 }
 var GptLiveSession = class {
-  constructor(key, deps, events, link) {
+  constructor(key, deps, events, link, bargeIn = true) {
     this.key = key;
     this.deps = deps;
     this.events = events;
+    this.bargeIn = bargeIn;
     if ("start" in link) {
       this.up = new Promise((resolve4, reject) => {
         this.settle = (failed) => {
@@ -46807,6 +46817,7 @@ var GptLiveSession = class {
   key;
   deps;
   events;
+  bargeIn;
   ws;
   unsent = [];
   seen = /* @__PURE__ */ new Set();
@@ -46835,18 +46846,31 @@ var GptLiveSession = class {
   playingUntil = 0;
   /** The user talked over the voice and has not paused since: what still comes belongs to what was cut. */
   cut = false;
+  cutAt = 0;
+  droppedMs = 0;
+  /** How loud the place is when nobody talks. */
+  noise = 0;
   /** `pcm` transport only: 24 kHz mono s16le from the microphone. */
   audioIn(pcm) {
     if (!this.pacer || this.over) return;
     this.mic.push(Buffer.from(pcm));
     const now = Date.now();
     if (now - this.loudAt > BARGE_GAP_MS) this.loudMs = 0;
-    if (!loud(pcm)) return;
+    const level = amplitude(pcm);
+    this.noise += (level - this.noise) * (level < this.noise ? NOISE_DOWN : NOISE_UP);
+    if (level < Math.max(LOUD, this.noise * OVER_NOISE)) return;
     this.loudAt = now;
     this.loudMs += pcm.length / BYTES_PER_MS;
-    if (this.loudMs >= BARGE_MS && now < this.playingUntil) {
+    if (this.bargeIn && this.loudMs >= BARGE_MS && now < this.playingUntil) {
+      log("gpt-live.cut", {
+        level: Math.round(level),
+        noise: Math.round(this.noise),
+        unplayed_ms: Math.round(this.playingUntil - now)
+      });
       this.playingUntil = 0;
       this.cut = true;
+      this.cutAt = now;
+      this.droppedMs = 0;
       this.events.flush();
     }
   }
@@ -46917,8 +46941,14 @@ var GptLiveSession = class {
   heard(delta) {
     const pcm = Buffer.from(delta, "base64");
     const now = Date.now();
-    if (this.cut && now - this.loudAt <= BARGE_GAP_MS) return;
-    this.cut = false;
+    if (this.cut) {
+      if (now - this.loudAt <= BARGE_GAP_MS && now - this.cutAt < CUT_MAX_MS) {
+        this.droppedMs += pcm.length / BYTES_PER_MS;
+        return;
+      }
+      this.cut = false;
+      log("gpt-live.cut_over", { after_ms: now - this.cutAt, dropped_ms: Math.round(this.droppedMs) });
+    }
     this.playingUntil = Math.max(now, this.playingUntil) + pcm.length / BYTES_PER_MS;
     this.events.audio(pcm);
   }
@@ -47022,12 +47052,12 @@ var GptLiveSession = class {
     this.events.closed(why);
   }
 };
-function loud(pcm) {
+function amplitude(pcm) {
   const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.length - pcm.length % 2);
-  if (!data.length) return false;
+  if (!data.length) return 0;
   let sum = 0;
   for (let i = 0; i < data.length; i += 2) sum += Math.abs(data.readInt16LE(i));
-  return sum / (data.length / 2) >= LOUD;
+  return sum / (data.length / 2);
 }
 var BUTTONS = "The user is away from the terminal. When Claude Code needs permission you are told what for: say it in one short sentence, and that they answer with the Allow and Deny buttons in the chat, or by writing yes or no there, instead of in Claude Code. A spoken yes approves nothing.";
 function instructions3({ language, history, pace, approves }) {

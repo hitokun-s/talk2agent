@@ -39,6 +39,7 @@ Discord is an addition, not a mode. Without `T2A_DISCORD_TOKEN`, nothing changes
 - **Voices.** Both offer GPT-Live and Fish Audio Live. On the page you pick one; Discord uses `T2A_VOICE`, or else the first that has its keys, which is GPT-Live.
 - **A spoken yes** approves only in a call through Discord with Fish Audio Live. From the page it approves nothing, as before.
 - **The buttons** are written to Discord whenever the bot is online, also while you talk through the page.
+- **Talking over the voice** stops it, with GPT-Live as well. In a noisy place, or with the phone on speaker, it may break off by itself; `T2A_BARGE_IN=0` then lets it finish what it has. The log says each time it was cut (`gpt-live.cut`).
 - **The page stays closed.** With a bot token, `/t2a:talk` only prints the page's URL; open it when you want to talk from the browser. Set `T2A_OPEN_BROWSER=1` to have it opened every time, as without Discord.
 
 ## Permission, away from the terminal

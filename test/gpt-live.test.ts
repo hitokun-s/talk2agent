@@ -154,10 +154,13 @@ describe('GPT-Live', () => {
 });
 
 /** Without a browser: the socket is the call. */
-function direct(options: { language?: string; history?: { role: 'user' | 'assistant'; text: string }[] } = {}) {
+function direct(
+  options: { language?: string; history?: { role: 'user' | 'assistant'; text: string }[] } = {},
+  env: Record<string, string> = {},
+) {
   const sockets: FakeSocket[] = [];
   const opened: [string, Record<string, string>][] = [];
-  const voice = gptLiveDirect(loadConfig({ OPENAI_API_KEY: 'sk-test' }), {
+  const voice = gptLiveDirect(loadConfig({ OPENAI_API_KEY: 'sk-test', ...env }), {
     fetch: (async () => {
       throw new Error('no HTTP request is made on this transport');
     }) as typeof fetch,
@@ -271,7 +274,8 @@ describe('GPT-Live without a browser', () => {
     expect(Buffer.from(events.audio.mock.calls[0]![0])).toEqual(speech);
 
     session.audioIn!(tone(400, 20)); // hiss is not talking
-    for (let i = 0; i < 7; i++) session.audioIn!(tone(20, 3000));
+    // A cough or a door is not talking either: it takes 0.4 seconds.
+    for (let i = 0; i < 19; i++) session.audioIn!(tone(20, 3000));
     expect(events.flush).not.toHaveBeenCalled();
     session.audioIn!(tone(20, 3000));
     expect(events.flush).toHaveBeenCalledTimes(1);
@@ -286,6 +290,49 @@ describe('GPT-Live without a browser', () => {
     vi.advanceTimersByTime(3000);
     for (let i = 0; i < 20; i++) session.audioIn!(tone(20, 3000));
     expect(events.flush).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take the noise of the place for the user talking', async () => {
+    vi.useFakeTimers();
+    const { events, ws, start } = direct();
+    const session = await start();
+    // A street: loud all the time. After a few seconds that is what quiet sounds like here.
+    for (let i = 0; i < 250; i++) session.audioIn!(tone(20, 1500));
+    ws.receive({ type: 'session.output_audio.delta', event_id: 'a1', delta: tone(5000, 2000).toString('base64') });
+    for (let i = 0; i < 100; i++) session.audioIn!(tone(20, 1500));
+    expect(events.flush).not.toHaveBeenCalled();
+    // Speech over it still is.
+    for (let i = 0; i < 20; i++) session.audioIn!(tone(20, 9000));
+    expect(events.flush).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays on after a cut when the noise does not stop', async () => {
+    vi.useFakeTimers();
+    const { events, ws, start } = direct();
+    const session = await start();
+    const speech = tone(2000, 2000).toString('base64');
+    ws.receive({ type: 'session.output_audio.delta', event_id: 'a1', delta: speech });
+    for (let i = 0; i < 20; i++) session.audioIn!(tone(20, 3000));
+    expect(events.flush).toHaveBeenCalledTimes(1);
+    // Still loud a second later: the old sentence is dropped.
+    vi.advanceTimersByTime(1000);
+    session.audioIn!(tone(20, 3000));
+    ws.receive({ type: 'session.output_audio.delta', event_id: 'a2', delta: speech });
+    expect(events.audio).toHaveBeenCalledTimes(1);
+    // And still: by now it is the voice's next sentence, and it is heard.
+    vi.advanceTimersByTime(600);
+    session.audioIn!(tone(20, 3000));
+    ws.receive({ type: 'session.output_audio.delta', event_id: 'a3', delta: speech });
+    expect(events.audio).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets the voice finish when cutting is turned off', async () => {
+    vi.useFakeTimers();
+    const { events, ws, start } = direct({}, { T2A_BARGE_IN: '0' });
+    const session = await start();
+    ws.receive({ type: 'session.output_audio.delta', event_id: 'a1', delta: tone(2000, 2000).toString('base64') });
+    for (let i = 0; i < 50; i++) session.audioIn!(tone(20, 3000));
+    expect(events.flush).not.toHaveBeenCalled();
   });
 
   it('takes delegations and answers on the same socket', async () => {
