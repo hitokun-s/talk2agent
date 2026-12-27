@@ -33,13 +33,13 @@ After ten minutes of silence the bot hangs up by itself, so that a forgotten cal
 
 ## The page and Discord together
 
-Discord is an addition, not a mode. Without `T2A_DISCORD_TOKEN`, nothing changes: `/t2a:talk` opens the page and Discord is never contacted. With the token, `/t2a:talk` opens the page and brings the bot online, and you talk from whichever you like.
+Discord is an addition, not a mode. Without `T2A_DISCORD_TOKEN`, nothing changes: `/t2a:talk` opens the page and Discord is never contacted. With the token, `/t2a:talk` brings the bot online and prints the URL of the page, and you talk from whichever you like.
 
 - **One call at a time.** Starting a call in one place ends the call in the other.
 - **Voices.** The page offers GPT-Live and Fish Audio Live; Discord only Fish Audio Live.
 - **A spoken yes** approves only in a call through Discord. From the page it approves nothing, as before.
 - **The buttons** are written to Discord whenever the bot is online, also while you talk through the page.
-- **Discord only.** Set `T2A_OPEN_BROWSER=0` and the page is not opened; its URL is only printed.
+- **The page stays closed.** With a bot token, `/t2a:talk` only prints the page's URL; open it when you want to talk from the browser. Set `T2A_OPEN_BROWSER=1` to have it opened every time, as without Discord.
 
 ## Permission, away from the terminal
 

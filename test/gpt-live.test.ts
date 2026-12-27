@@ -163,6 +163,12 @@ describe('splitForSpeech', () => {
 });
 
 describe('loadConfig', () => {
+  it('opens the page by itself unless Discord is set up or the user said otherwise', () => {
+    expect(loadConfig({}).openBrowser).toBe(true);
+    expect(loadConfig({ T2A_OPEN_BROWSER: '0' }).openBrowser).toBe(false);
+    expect(loadConfig({ T2A_DISCORD_TOKEN: 't' }).openBrowser).toBe(false);
+    expect(loadConfig({ T2A_DISCORD_TOKEN: 't', T2A_OPEN_BROWSER: '1' }).openBrowser).toBe(true);
+  });
   it('does not send the OpenAI key to another server', () => {
     const c = loadConfig({ OPENAI_API_KEY: 'sk', T2A_LLM_BASE_URL: 'https://example.com/v1/' });
     expect(c).toMatchObject({ llmBaseUrl: 'https://example.com/v1', llmKey: undefined, llmEffort: undefined });

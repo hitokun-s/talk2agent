@@ -105,7 +105,9 @@ export function mcpServer(talk: Talk, version: string): McpServer {
         next: `${
           opened
             ? 'Tell the user the page is open and to press Start.'
-            : 'Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port).'
+            : discord && !discord.error
+              ? 'The page was not opened, because Discord is set up; mention in a few words that this URL is there for talking from a browser instead.'
+              : 'Give the user this URL to open in a browser on the computer in front of them (over SSH, they first need to forward the port).'
         }${discord ? ` ${discordNext(discord)}` : ''} Then call talk_next.`,
       });
     },

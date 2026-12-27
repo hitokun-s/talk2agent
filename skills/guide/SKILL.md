@@ -28,7 +28,7 @@ For what is true right now, look instead of reading:
 
 Enough to answer at once. Read the file for anything more exact.
 
-- **It is one plugin with two ways in.** The page in the browser always works. Discord is added only when a bot token is set (`T2A_DISCORD_TOKEN`). There is no option to pick one: with a token, `/t2a:talk` opens the page and brings the bot online, and the user talks from either. One call at a time.
+- **It is one plugin with two ways in.** The page in the browser always works. Discord is added only when a bot token is set (`T2A_DISCORD_TOKEN`). There is no option to pick one: with a token, `/t2a:talk` brings the bot online and gives the URL of the page without opening it (`T2A_OPEN_BROWSER=1` opens it), and the user talks from either. One call at a time.
 - **Voices.** The page offers GPT-Live and Fish Audio Live. Discord can only use Fish Audio Live, because GPT-Live runs in the browser.
 - **Approving.** From the page, a spoken yes approves nothing; permission prompts are answered in Claude Code. Through Discord, prompts are written there with Allow and Deny buttons, and in a call the voice asks and a clear yes or no answers. Without an answer in four minutes, the prompt in the terminal decides.
 - **Only the owner is heard** in Discord: one account, in voice, text and buttons.
